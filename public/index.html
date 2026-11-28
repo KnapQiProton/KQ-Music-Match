@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KQ Music Match — Music similarity lab with seven recommendation methods</title>
+    <meta
+      name="description"
+      content="Enter a song. KQ Music Match analyzes it through seven recommendation methods, then compares and blends the outputs. Multi-source data from Deezer, YouTube Music, Spotify, and Reels."
+    />
+    <meta name="theme-color" content="#0a1a2f" />
+    <script>
+      (() => {
+        const themeKey = "kq.theme.v1";
+        const langKey = "kq.lang.v1";
+        let theme = "dark";
+        let lang = "en";
+        try {
+          const storedTheme = window.localStorage.getItem(themeKey) || window.localStorage.getItem("gema.theme.v1");
+          if (storedTheme === "light") theme = "light";
+          const storedLang = window.localStorage.getItem(langKey);
+          if (storedLang === "id" || storedLang === "en") lang = storedLang;
+        } catch {}
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.lang = lang;
+        document
+          .querySelector('meta[name="theme-color"]')
+          .setAttribute("content", theme === "light" ? "#eaf7fa" : "#0a1a2f");
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+      <symbol id="i-play" viewBox="0 0 24 24">
+        <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
+      </symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24">
+        <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" />
+      </symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24">
+        <path
+          d="M12 20s-7-4.4-7-9.2C5 8.1 6.7 6.5 8.7 6.5c1.3 0 2.5.7 3.3 1.8.8-1.1 2-1.8 3.3-1.8 2 0 3.7 1.6 3.7 4.3C19 15.6 12 20 12 20z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path d="M15 15l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path
+          d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.4 1.4M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.4-1.4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+        />
+      </symbol>
+      <symbol id="i-external" viewBox="0 0 24 24">
+        <path
+          d="M14 5h5v5M19 5l-7 7M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+        />
+      </symbol>
+      <symbol id="i-seed" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="M8 10l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="1.6" />
+      </symbol>
+      <symbol id="i-retry" viewBox="0 0 24 24">
+        <path
+          d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24">
+        <path d="M7 5v14M19 6l-9 6 9 6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-next" viewBox="0 0 24 24">
+        <path d="M17 5v14M5 6l9 6-9 6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="i-volume-high" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-volume-low" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-volume-mute" viewBox="0 0 24 24">
+        <path d="M11 5L6 9H2v6h4l5 4V5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+        <line x1="23" y1="9" x2="17" y2="15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        <line x1="17" y1="9" x2="23" y2="15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-user" viewBox="0 0 24 24">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="12" cy="7" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7" />
+      </symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24">
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <line x1="1" y1="1" x2="23" y2="23" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <polyline points="16 17 21 12 16 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+        <line x1="21" y1="12" x2="9" y2="12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </symbol>
+      <symbol id="i-note" viewBox="0 0 24 24">
+        <path
+          d="M9 18V6l10-2v12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <circle cx="16.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path
+          d="M5 12.5l4.5 4.5L19 7"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24">
+        <path
+          d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linejoin="round"
+        />
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7" />
+        <path
+          d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+        />
+      </symbol>
+    </svg>
+
+    <a class="skip-link" href="#main" id="skip-link">Skip to main content</a>
+
+    <header class="site-header">
+      <a class="brand" href="#lab" aria-label="KQ Music Match, go to laboratory section">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M8 24a10 10 0 0 1 0-16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <path d="M13 21a6 6 0 0 1 0-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <circle cx="19" cy="16" r="2" fill="currentColor" />
+        </svg>
+        <span>KQ Music Match</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#lab" id="nav-link-lab">Lab</a>
+        <a href="#metode" id="nav-link-methods">Methods</a>
+        <button type="button" class="nav-collection" data-action="open-collection">
+          <span id="nav-collection-text">Collection</span> <span class="nav-count" data-like-count>0</span>
+        </button>
+        <button
+          type="button"
+          class="lang-toggle"
+          data-action="toggle-lang"
+          id="lang-toggle"
+          aria-label="Switch language / Ganti bahasa"
+          title="Switch language / Ganti bahasa"
+        >
+          <span id="lang-current-label">EN</span>
+        </button>
+        <button
+          type="button"
+          class="theme-toggle"
+          data-action="toggle-theme"
+          aria-pressed="true"
+          aria-label="Dark mode"
+          title="Dark mode active. Click for light mode."
+        >
+          <svg class="icon-moon" aria-hidden="true"><use href="#i-moon" /></svg>
+          <svg class="icon-sun" aria-hidden="true"><use href="#i-sun" /></svg>
+        </button>
+        <div class="nav-user-wrap" id="nav-user-wrap">
+          <button type="button" class="nav-auth-btn" id="nav-auth-btn" data-action="open-auth" aria-label="Account">
+            <span class="user-avatar-badge" id="user-avatar-badge" hidden>U</span>
+            <svg class="nav-auth-icon" id="nav-auth-icon" aria-hidden="true"><use href="#i-user" /></svg>
+            <span id="nav-auth-label">Sign in</span>
+          </button>
+          <div class="user-menu-dropdown" id="user-menu-dropdown" hidden>
+            <div class="user-menu-header">
+              <div class="user-avatar" id="user-avatar">?</div>
+              <div class="user-menu-info">
+                <strong id="user-display-name">Username</strong>
+                <span id="user-email">user@example.com</span>
+              </div>
+            </div>
+            <div class="user-menu-status">
+              <span class="sync-dot"></span>
+              <span id="user-sync-text">Cloud library synced</span>
+            </div>
+            <div class="user-menu-actions">
+              <button type="button" class="user-menu-item" data-action="sync-now">
+                <svg aria-hidden="true"><use href="#i-retry" /></svg>
+                <span id="user-sync-btn-label">Sync library</span>
+              </button>
+              <button type="button" class="user-menu-item user-logout" data-action="logout">
+                <svg aria-hidden="true"><use href="#i-logout" /></svg>
+                <span id="user-logout-label">Sign out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="lab">
+        <div class="hero-copy">
+          <p class="eyebrow" id="hero-eyebrow">Music similarity lab</p>
+          <h1 id="hero-title">Every platform's taste can be <em>dissected</em>.</h1>
+          <p class="lede" id="hero-lede">
+            Enter a song. KQ Music Match analyzes it through seven distinct methods, from sonic profiling to collaboration graphs.
+            Compare outputs, blend weights, and see where algorithms agree or clash.
+          </p>
+
+          <div class="algorithm-picker" role="group" aria-labelledby="algorithm-label">
+            <p class="algorithm-label" id="algorithm-label">Search with algorithm</p>
+            <div class="algorithm-chips" id="algorithm-chips"></div>
+            <p class="algorithm-reads">
+              <span id="algorithm-reads-label">Signals analyzed</span>
+              <span id="algorithm-reads-text" aria-live="polite">Tempo, energy, era, and genre.</span>
+            </p>
+          </div>
+
+          <form class="search" role="search" id="search-form" autocomplete="off">
+            <label for="search-input" class="sr-only">Search songs or artists</label>
+            <div class="search-field">
+              <svg class="search-icon" aria-hidden="true"><use href="#i-search" /></svg>
+              <input
+                id="search-input"
+                name="q"
+                type="search"
+                placeholder="Search songs or artists, e.g. Daft Punk"
+                autocomplete="off"
+                spellcheck="false"
+                role="combobox"
+                aria-expanded="false"
+                aria-controls="search-results"
+                aria-autocomplete="list"
+              />
+              <button type="button" class="search-clear" data-action="clear-search" aria-label="Clear search" hidden>
+                <svg aria-hidden="true"><use href="#i-close" /></svg>
+              </button>
+            </div>
+            <div id="search-results" class="search-results" aria-label="Search results" hidden></div>
+            <p class="search-hint" id="search-hint">
+              Press <kbd>/</kbd> to focus. <kbd>Enter</kbd> opens first result. Multi-source data.
+            </p>
+          </form>
+
+          <div class="quick-seeds" id="quick-seeds" hidden>
+            <span class="quick-label" id="quick-seeds-label">Or start from one of these:</span>
+            <div class="quick-list" id="quick-list"></div>
+          </div>
+        </div>
+
+        <aside class="hero-card" id="seed-of-day" aria-live="polite">
+          <div class="hero-card-loading" aria-busy="true">
+            <div class="skeleton skeleton-cover"></div>
+            <div class="skeleton skeleton-line wide"></div>
+            <div class="skeleton skeleton-line"></div>
+            <div class="skeleton skeleton-button"></div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="empty-lab" id="empty-lab">
+        <div class="empty-lab-inner">
+          <p class="eyebrow" id="empty-lab-eyebrow">Laboratory</p>
+          <p class="empty-line" id="empty-lab-title">Start from one song.</p>
+          <p class="empty-copy" id="empty-lab-desc">
+            Search for a song or pick one above to inspect how seven different recommendation engines read it.
+          </p>
+          <button type="button" class="text-button" data-action="focus-search" id="empty-lab-btn">Search your first track</button>
+        </div>
+      </section>
+
+      <section class="workspace" id="workspace" hidden aria-live="polite">
+        <div class="workspace-head">
+          <div>
+            <p class="eyebrow" id="workspace-eyebrow">Laboratory</p>
+            <h2 id="workspace-title">Preparing track...</h2>
+          </div>
+          <div class="workspace-actions">
+            <div class="wave-control">
+              <button
+                type="button"
+                class="wave-button"
+                data-action="refresh-wave"
+                aria-busy="false"
+                disabled
+              >
+                <svg aria-hidden="true"><use href="#i-retry" /></svg>
+                <span id="wave-button-label">New wave</span>
+              </button>
+              <span class="wave-status" id="wave-status" aria-live="polite">Wave not yet available</span>
+            </div>
+            <button type="button" class="text-button" data-action="focus-search" id="btn-change-track">Change track</button>
+            <button type="button" class="text-button" data-action="copy-link" id="btn-copy-link">Copy link</button>
+          </div>
+        </div>
+
+        <div class="lab-grid">
+          <aside class="seed-panel" id="seed-panel" aria-label="Seed track profile"></aside>
+          <div class="lab-main">
+            <div class="view-tabs" role="tablist" aria-label="Result views">
+              <button type="button" role="tab" data-action="set-view" data-view="reco" aria-selected="true" id="tab-reco" aria-controls="lab-content">
+                <span id="tab-reco-text">Recommendations</span>
+              </button>
+              <button type="button" role="tab" data-action="set-view" data-view="compare" aria-selected="false" id="tab-compare" aria-controls="lab-content">
+                <span id="tab-compare-text">Compare</span>
+              </button>
+              <button type="button" role="tab" data-action="set-view" data-view="blend" aria-selected="false" id="tab-blend" aria-controls="lab-content">
+                <span id="tab-blend-text">Blend</span>
+              </button>
+            </div>
+            <div id="lab-content" role="tabpanel" aria-labelledby="tab-reco"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="methods" id="metode">
+        <div class="methods-intro">
+          <p class="eyebrow" id="methods-eyebrow">Methods</p>
+          <h2 id="methods-title">Seven ways to measure proximity.</h2>
+          <p id="methods-desc">
+            There is no single correct algorithm. Each method explores a different dimension, and every one
+            has blind spots. That is why comparing them reveals deeper patterns.
+          </p>
+          <p class="method-score-note" id="methods-score-note">
+            Scores 0 to 100 represent relative similarity among candidates, not absolute probabilities.
+          </p>
+        </div>
+
+        <div class="method-list" id="method-list">
+          <details class="method" open>
+            <summary>
+              <span class="method-order">01</span>
+              <span class="method-name">Profil Sonik</span>
+              <span class="method-short">Tempo, energi, era, genre</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Membandingkan tempo, kekerasan sinyal, era, popularitas, dan genre. Ini pendekatan paling mirip
+                dengan audio features ala platform, tetapi fiturnya dibaca dari metadata Deezer, bukan dari
+                gelombang audio.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.75 x kemiripan fitur + 0.25 x kedekatan genre</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Lirik, mood, dan konteks pendengar.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="sonic">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">02</span>
+              <span class="method-name">Jejak Kolaborasi</span>
+              <span class="method-short">Graph artis dan kolaborator</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Membaca graph artis: siapa bertetangga dengan siapa dan siapa ikut di track yang sama. Dekat di
+                graph biasanya berarti dekat di skena.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.55 x graph + 0.20 x kolaborator + 0.15 x artis sama + 0.10 x audiens</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Kemiripan bunyi kalau dua artis tidak pernah bersinggungan.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="graph">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">03</span>
+              <span class="method-name">Penonton Sama</span>
+              <span class="method-short">Irisan fans also like</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Menghitung irisan daftar artis terkait dua artis dengan Jaccard. Kalau banyak tetangga artisnya sama,
+                audiensnya kemungkinan besar juga tumpang tindih. Ini sinyal collaborative filtering yang paling murah.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.75 x irisan tetangga (Jaccard) + 0.15 x tetangga langsung + 0.10 x audiens</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Kedekatan bunyi, dan artis yang belum punya daftar terkait.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="colisten">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">04</span>
+              <span class="method-name">Linimasa</span>
+              <span class="method-short">Tahun rilis, label, genre</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Mengutamakan kedekatan tahun rilis, label, dan genre. Cocok untuk memburu satu era atau satu rumah
+                rekaman, bukan sekadar satu suasana.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.55 x tahun + 0.25 x genre + 0.20 x label sama</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Lagu baru yang bunyinya mirip tapi keluar jauh setelah era seed.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="era">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">05</span>
+              <span class="method-name">Momentum</span>
+              <span class="method-short">Rank, posisi, kebaruan</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Mengutamakan yang sedang diputar: rank Deezer, posisi di daftar teratas artis, dan kebaruan rilis.
+                Ini sisi engagement, seperti chart dan rekomendasi berbasis popularitas.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.55 x rank + 0.25 x posisi teratas + 0.20 x kebaruan</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Kemiripan dengan seed. Metode ini hanya membaca lingkaran kandidatnya.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="momentum">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">06</span>
+              <span class="method-name">Liar</span>
+              <span class="method-short">Keluar dari lingkaran dekat</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Sengaja mencari yang tidak terlalu dekat: tetangga jauh, genre bersebelahan, tapi tetap punya
+                kualitas. Dibuat untuk memecah loop rekomendasi yang itu-itu saja.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.38 x jarak + 0.32 x genre + 0.22 x kualitas + 0.08 x deep cut</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Kedekatan yang aman. Hasilnya memang bisa terasa aneh.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="wild">Coba metode ini</button>
+            </div>
+          </details>
+
+          <details class="method">
+            <summary>
+              <span class="method-order">07</span>
+              <span class="method-name">Selera Kamu</span>
+              <span class="method-short">Rata-rata lagu yang disimpan</span>
+              <svg class="method-chevron" aria-hidden="true"><use href="#i-chevron" /></svg>
+            </summary>
+            <div class="method-body">
+              <p>
+                Menghitung pusat dari lagu-lagu yang kamu simpan di browser ini, lalu mencari kandidat yang paling
+                dekat dengan pusat itu. Tidak ada akun, tidak ada profil di server.
+              </p>
+              <dl class="method-facts">
+                <div><dt>Rumus</dt><dd><code>0.80 x kedekatan pusat selera + 0.20 x artis yang sudah disimpan</code></dd></div>
+                <div><dt>Buta terhadap</dt><dd>Selera yang berubah cepat, dan lagu yang belum pernah kamu simpan.</dd></div>
+              </dl>
+              <button type="button" class="text-button" data-action="try-method" data-method="taste">Coba metode ini</button>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="notes" id="catatan">
+        <p class="eyebrow" id="notes-eyebrow">Notes & Limitations</p>
+        <h2 id="notes-heading">What you should know.</h2>
+        <ul class="note-list">
+          <li id="notes-item-1">
+            Multi-source candidates: Deezer catalog (metadata & 30s previews), YouTube Music Up-Next session chains, Instagram Reels / TikTok viral trend index, and direct Spotify catalog matching.
+          </li>
+          <li id="notes-item-2">
+            Platform presets in Blend (Spotify Discover, YouTube Up-Next, Instagram Reels Viral) simulate the signal priorities of each respective platform.
+          </li>
+          <li id="notes-item-3">Audio previews are 30 seconds. If a preview is unavailable, playback is disabled.</li>
+          <li id="notes-item-4">
+            Likes, history, weights, and language preferences are stored locally in your browser. No account, zero tracking.
+          </li>
+          <li id="notes-item-5">
+            BPM and gain may be absent for some indie/vintage tracks. When missing, Sonic Profile shifts weight to genre and era.
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand">
+        <span class="footer-wordmark" id="footer-wordmark">KQ Music Match</span>
+        <p id="footer-tagline">Music similarity lab. Built to dissect musical taste, not replace it.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="#lab" id="footer-link-lab">Lab</a>
+        <a href="#metode" id="footer-link-methods">Methods</a>
+        <button type="button" data-action="open-collection" id="footer-btn-collection">Collection</button>
+        <a href="https://developers.deezer.com/api" target="_blank" rel="noopener">Deezer API</a>
+        <a href="#lab" id="footer-link-top">Back to top</a>
+      </nav>
+      <p class="footer-fine" id="footer-fine">
+        Song data & audio previews: Deezer. KQ Music Match is an independent open exploration lab.
+      </p>
+    </footer>
+
+    <section class="player" id="player" aria-label="Audio preview player" hidden>
+      <div class="player-track">
+        <img id="player-cover" width="44" height="44" alt="" />
+        <div class="player-meta">
+          <p class="player-title" id="player-title"></p>
+          <p class="player-artist" id="player-artist"></p>
+        </div>
+      </div>
+      <div class="player-center">
+        <div class="player-controls">
+          <button type="button" id="player-prev" aria-label="Previous preview">
+            <svg aria-hidden="true"><use href="#i-prev" /></svg>
+          </button>
+          <button type="button" id="player-toggle" class="player-toggle" aria-label="Play preview">
+            <svg class="icon-play" aria-hidden="true"><use href="#i-play" /></svg>
+            <svg class="icon-pause" aria-hidden="true"><use href="#i-pause" /></svg>
+          </button>
+          <button type="button" id="player-next" aria-label="Next preview">
+            <svg aria-hidden="true"><use href="#i-next" /></svg>
+          </button>
+        </div>
+        <div class="player-progress-wrap">
+          <span id="player-time">0:00</span>
+          <input id="player-progress" type="range" min="0" max="30" step="0.1" value="0" aria-label="Preview timeline" />
+          <span id="player-duration">0:30</span>
+        </div>
+      </div>
+      <div class="player-side">
+        <div class="player-volume-wrap" id="player-volume-wrap">
+          <button type="button" id="player-volume-btn" class="player-volume-btn" aria-label="Audio volume" title="Audio volume">
+            <svg class="vol-icon vol-high" aria-hidden="true"><use href="#i-volume-high" /></svg>
+            <svg class="vol-icon vol-low" aria-hidden="true"><use href="#i-volume-low" /></svg>
+            <svg class="vol-icon vol-mute" aria-hidden="true"><use href="#i-volume-mute" /></svg>
+          </button>
+          <input
+            id="player-volume-slider"
+            class="player-volume-slider"
+            type="range"
+            min="0"
+            max="1"
+            step="0.02"
+            value="0.85"
+            aria-label="Volume slider"
+            title="Volume"
+          />
+        </div>
+        <canvas id="player-visualizer" width="120" height="36" aria-hidden="true"></canvas>
+        <a id="player-deezer" href="#" target="_blank" rel="noopener">Deezer</a>
+        <button type="button" id="player-close" aria-label="Close player">
+          <svg aria-hidden="true"><use href="#i-close" /></svg>
+        </button>
+      </div>
+    </section>
+
+    <dialog id="collection-dialog" class="collection-dialog" aria-labelledby="collection-title">
+      <div class="dialog-panel">
+        <header class="dialog-head">
+          <div>
+            <p class="eyebrow" id="collection-eyebrow">Collection</p>
+            <h2 id="collection-title">Your saved songs</h2>
+          </div>
+          <button type="button" class="icon-button" data-action="close-collection" aria-label="Close collection" id="collection-close-btn">
+            <svg aria-hidden="true"><use href="#i-close" /></svg>
+          </button>
+        </header>
+        <div id="collection-body"></div>
+      </div>
+    </dialog>
+
+    <!-- Auth Dialog (Sign In / Register) -->
+    <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
+      <div class="dialog-panel auth-panel">
+        <header class="dialog-head">
+          <div>
+            <p class="eyebrow" id="auth-eyebrow">KQ Music Match Account</p>
+            <h2 id="auth-dialog-title">Sign in to your library</h2>
+          </div>
+          <button type="button" class="icon-button" data-action="close-auth" aria-label="Close dialog" id="auth-close-btn">
+            <svg aria-hidden="true"><use href="#i-close" /></svg>
+          </button>
+        </header>
+
+        <div class="auth-tabs" role="tablist">
+          <button type="button" class="auth-tab is-active" id="auth-tab-login" data-tab="login" role="tab" aria-selected="true">
+            <span id="auth-tab-login-text">Sign in</span>
+          </button>
+          <button type="button" class="auth-tab" id="auth-tab-register" data-tab="register" role="tab" aria-selected="false">
+            <span id="auth-tab-register-text">Create account</span>
+          </button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" class="auth-form" novalidate>
+          <div class="auth-field">
+            <label for="login-ident" id="login-ident-label">Username or email</label>
+            <input type="text" id="login-ident" name="identifier" required autocomplete="username" placeholder="e.g. musicexplorer" />
+          </div>
+          <div class="auth-field">
+            <div class="auth-field-header">
+              <label for="login-password" id="login-pass-label">Password</label>
+              <button type="button" class="password-toggle" data-action="toggle-pass" data-target="login-password" aria-label="Toggle password visibility">
+                <svg class="pass-show" aria-hidden="true"><use href="#i-eye" /></svg>
+                <svg class="pass-hide" aria-hidden="true"><use href="#i-eye-off" /></svg>
+              </button>
+            </div>
+            <input type="password" id="login-password" name="password" required autocomplete="current-password" placeholder="••••••••" />
+          </div>
+          <div class="auth-error" id="login-error" role="alert" hidden></div>
+          <button type="submit" class="primary-button auth-submit" id="login-submit-btn">
+            <span class="btn-text" id="login-submit-text">Sign in</span>
+            <span class="spinner" aria-hidden="true" hidden></span>
+          </button>
+          <p class="auth-subtext">
+            <span id="login-no-account">Don't have an account yet?</span>
+            <button type="button" class="link-button" data-action="switch-to-register" id="login-switch-btn">Create one now</button>
+          </p>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" class="auth-form" novalidate hidden>
+          <div class="auth-field">
+            <label for="reg-username" id="reg-user-label">Username</label>
+            <input type="text" id="reg-username" name="username" required autocomplete="username" placeholder="e.g. sonicexplorer" />
+            <span class="auth-field-hint" id="reg-user-hint">3–30 characters (letters, numbers, dashes)</span>
+          </div>
+          <div class="auth-field">
+            <label for="reg-email" id="reg-email-label">Email address</label>
+            <input type="email" id="reg-email" name="email" required autocomplete="email" placeholder="you@domain.com" />
+          </div>
+          <div class="auth-field">
+            <label for="reg-display" id="reg-display-label">Display name (optional)</label>
+            <input type="text" id="reg-display" name="displayName" autocomplete="name" placeholder="e.g. Alice" />
+          </div>
+          <div class="auth-field">
+            <div class="auth-field-header">
+              <label for="reg-password" id="reg-pass-label">Password</label>
+              <button type="button" class="password-toggle" data-action="toggle-pass" data-target="reg-password" aria-label="Toggle password visibility">
+                <svg class="pass-show" aria-hidden="true"><use href="#i-eye" /></svg>
+                <svg class="pass-hide" aria-hidden="true"><use href="#i-eye-off" /></svg>
+              </button>
+            </div>
+            <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 6 characters" minlength="6" />
+          </div>
+          <div class="auth-error" id="register-error" role="alert" hidden></div>
+          <button type="submit" class="primary-button auth-submit" id="reg-submit-btn">
+            <span class="btn-text" id="reg-submit-text">Create account</span>
+            <span class="spinner" aria-hidden="true" hidden></span>
+          </button>
+          <p class="auth-subtext">
+            <span id="reg-has-account">Already have an account?</span>
+            <button type="button" class="link-button" data-action="switch-to-login" id="reg-switch-btn">Sign in here</button>
+          </p>
+        </form>
+      </div>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <noscript>
+      <p class="noscript">KQ Music Match membutuhkan JavaScript untuk mencari lagu dan menghitung kemiripan.</p>
+    </noscript>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "kq-music-match",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lab kemiripan musik dengan tujuh metode rekomendasi yang bisa dibandingkan dan dicampur.",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "ytmusic-api": "^6.0.0"
+  }
+}
