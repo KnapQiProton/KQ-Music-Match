@@ -59,7 +59,7 @@ export function getUser() {
 }
 
 function registerLocalAccount({ username, email, password, displayName }) {
-  const cleanUsername = String(username ?? "").trim();
+  const cleanUsername = String(username ?? "").trim().replace(/\s+/g, " ");
   const cleanEmail = String(email ?? "").trim().toLowerCase();
   const cleanDisplayName = String(displayName ?? "").trim() || cleanUsername;
   const cleanPassword = String(password ?? "");
@@ -67,17 +67,14 @@ function registerLocalAccount({ username, email, password, displayName }) {
   if (!cleanUsername) {
     throw new AuthError("Username is required.", "username");
   }
-  if (cleanUsername.length < 3) {
-    throw new AuthError("Username must be at least 3 characters long.", "username");
+  if (cleanUsername.length < 2) {
+    throw new AuthError("Username must be at least 2 characters long.", "username");
   }
   if (cleanUsername.length > 30) {
     throw new AuthError("Username cannot exceed 30 characters.", "username");
   }
-  if (/\s/.test(cleanUsername)) {
-    throw new AuthError("Username cannot contain spaces. Use letters, numbers, hyphens (-), or underscores (_).", "username");
-  }
-  if (!/^[a-zA-Z0-9_-]+$/.test(cleanUsername)) {
-    throw new AuthError("Username may only contain letters, numbers, hyphens (-), and underscores (_).", "username");
+  if (!/^[a-zA-Z0-9_.\- ]+$/.test(cleanUsername)) {
+    throw new AuthError("Username may contain letters, numbers, spaces, dots, hyphens (-), and underscores (_).", "username");
   }
 
   if (!cleanEmail) {
@@ -90,8 +87,8 @@ function registerLocalAccount({ username, email, password, displayName }) {
   if (!cleanPassword) {
     throw new AuthError("Password is required.", "password");
   }
-  if (cleanPassword.length < 6) {
-    throw new AuthError("Password must be at least 6 characters long.", "password");
+  if (cleanPassword.length < 4) {
+    throw new AuthError("Password must be at least 4 characters long.", "password");
   }
 
   const accounts = getLocalAccounts();

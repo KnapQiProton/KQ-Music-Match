@@ -44,11 +44,14 @@ app.get("/api/health", (req, res) => {
 
 // Authentication endpoints
 app.post("/api/auth/register", (req, res) => {
+  const { username, email, password, displayName } = req.body || {};
+  console.log(`[auth/register] Request: username="${username}" email="${email}"`);
   try {
-    const { username, email, password, displayName } = req.body || {};
     const result = registerUser({ username, email, password, displayName });
+    console.log(`[auth/register] SUCCESS for user="${result.user.username}" (id=${result.user.id})`);
     res.status(201).json({ ok: true, ...result });
   } catch (error) {
+    console.log(`[auth/register] FAILED: field="${error.field}" error="${error.message}"`);
     res.status(400).json({
       ok: false,
       field: error.field || null,
@@ -58,12 +61,15 @@ app.post("/api/auth/register", (req, res) => {
 });
 
 app.post("/api/auth/login", (req, res) => {
+  const { identifier, password } = req.body || {};
+  console.log(`[auth/login] Request: identifier="${identifier}"`);
   try {
-    const { identifier, password } = req.body || {};
     const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
     const result = loginUser({ identifier, password, ip });
+    console.log(`[auth/login] SUCCESS for user="${result.user.username}"`);
     res.json({ ok: true, ...result });
   } catch (error) {
+    console.log(`[auth/login] FAILED: field="${error.field}" error="${error.message}"`);
     res.status(401).json({
       ok: false,
       field: error.field || null,
@@ -285,8 +291,15 @@ app.get("/api/audio/:id", async (req, res) => {
 
 app.use(
   express.static(path.join(__dirname, "public"), {
-    maxAge: DEV ? 0 : "1h",
+    maxAge: 0,
     etag: true,
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith(".html") || filePath.endsWith(".js") || filePath.endsWith(".css")) {
+        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        res.setHeader("Pragma", "no-cache");
+        res.setHeader("Expires", "0");
+      }
+    },
   }),
 );
 

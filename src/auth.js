@@ -85,7 +85,8 @@ function sanitizeEmail(value) {
 }
 
 export function registerUser({ username, email, password, displayName }) {
-  const rawUsername = String(username ?? "").trim();
+  db = loadDb();
+  const rawUsername = String(username ?? "").trim().replace(/\s+/g, " ");
   const rawEmail = String(email ?? "").trim();
   const rawPassword = String(password ?? "");
   const cleanDisplayName = sanitizeText(displayName, 50) || rawUsername;
@@ -94,17 +95,14 @@ export function registerUser({ username, email, password, displayName }) {
   if (!rawUsername) {
     throw new AuthValidationError("username", "Username is required.");
   }
-  if (rawUsername.length < 3) {
-    throw new AuthValidationError("username", "Username must be at least 3 characters long.");
+  if (rawUsername.length < 2) {
+    throw new AuthValidationError("username", "Username must be at least 2 characters long.");
   }
   if (rawUsername.length > 30) {
     throw new AuthValidationError("username", "Username cannot exceed 30 characters.");
   }
-  if (/\s/.test(rawUsername)) {
-    throw new AuthValidationError("username", "Username cannot contain spaces. Use letters, numbers, hyphens (-), or underscores (_).");
-  }
-  if (!/^[a-zA-Z0-9_-]+$/.test(rawUsername)) {
-    throw new AuthValidationError("username", "Username may only contain letters, numbers, hyphens (-), and underscores (_).");
+  if (!/^[a-zA-Z0-9_.\- ]+$/.test(rawUsername)) {
+    throw new AuthValidationError("username", "Username may contain letters, numbers, spaces, dots, hyphens, and underscores.");
   }
 
   // Field: email
@@ -120,8 +118,8 @@ export function registerUser({ username, email, password, displayName }) {
   if (!rawPassword) {
     throw new AuthValidationError("password", "Password is required.");
   }
-  if (rawPassword.length < 6) {
-    throw new AuthValidationError("password", "Password must be at least 6 characters long.");
+  if (rawPassword.length < 4) {
+    throw new AuthValidationError("password", "Password must be at least 4 characters long.");
   }
 
   // Check unique username and email (case-insensitive)
@@ -173,6 +171,7 @@ export function registerUser({ username, email, password, displayName }) {
 }
 
 export function loginUser({ identifier, password, ip = "127.0.0.1" }) {
+  db = loadDb();
   const cleanIdent = String(identifier ?? "").trim().toLowerCase();
   const cleanPass = String(password ?? "");
 
