@@ -63,6 +63,14 @@ function verifyPassword(password, storedHash, storedSalt) {
   }
 }
 
+export class AuthValidationError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "AuthValidationError";
+    this.field = field;
+  }
+}
+
 function sanitizeText(value, maxLen = 60) {
   return String(value ?? "")
     .trim()
@@ -77,42 +85,67 @@ function sanitizeEmail(value) {
 }
 
 export function registerUser({ username, email, password, displayName }) {
-  const cleanUsername = sanitizeText(username, 30);
-  const cleanEmail = sanitizeEmail(email);
-  const cleanDisplayName = sanitizeText(displayName, 50) || cleanUsername;
-  const cleanPassword = String(password ?? "");
+  const rawUsername = String(username ?? "").trim();
+  const rawEmail = String(email ?? "").trim();
+  const rawPassword = String(password ?? "");
+  const cleanDisplayName = sanitizeText(displayName, 50) || rawUsername;
 
-  if (!cleanUsername || cleanUsername.length < 3) {
-    throw new Error("Username must be at least 3 characters long.");
+  // Field: username
+  if (!rawUsername) {
+    throw new AuthValidationError("username", "Username is required.");
   }
-  if (!/^[a-zA-Z0-9_-]+$/.test(cleanUsername)) {
-    throw new Error("Username may only contain letters, numbers, hyphens, and underscores.");
+  if (rawUsername.length < 3) {
+    throw new AuthValidationError("username", "Username must be at least 3 characters long.");
   }
+  if (rawUsername.length > 30) {
+    throw new AuthValidationError("username", "Username cannot exceed 30 characters.");
+  }
+  if (/\s/.test(rawUsername)) {
+    throw new AuthValidationError("username", "Username cannot contain spaces. Use letters, numbers, hyphens (-), or underscores (_).");
+  }
+  if (!/^[a-zA-Z0-9_-]+$/.test(rawUsername)) {
+    throw new AuthValidationError("username", "Username may only contain letters, numbers, hyphens (-), and underscores (_).");
+  }
+
+  // Field: email
+  if (!rawEmail) {
+    throw new AuthValidationError("email", "Email address is required.");
+  }
+  const cleanEmail = sanitizeEmail(rawEmail);
   if (!cleanEmail) {
-    throw new Error("Please enter a valid email address.");
+    throw new AuthValidationError("email", "Please enter a valid email address (e.g. name@domain.com).");
   }
-  if (!cleanPassword || cleanPassword.length < 6) {
-    throw new Error("Password must be at least 6 characters long.");
+
+  // Field: password
+  if (!rawPassword) {
+    throw new AuthValidationError("password", "Password is required.");
+  }
+  if (rawPassword.length < 6) {
+    throw new AuthValidationError("password", "Password must be at least 6 characters long.");
   }
 
   // Check unique username and email (case-insensitive)
-  const existing = db.users.find(
-    (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() || u.email.toLowerCase() === cleanEmail.toLowerCase()
+  const existingUser = db.users.find(
+    (u) => u.username.toLowerCase() === rawUsername.toLowerCase()
   );
-  if (existing) {
-    if (existing.username.toLowerCase() === cleanUsername.toLowerCase()) {
-      throw new Error("This username is already taken. Please choose another.");
-    }
-    throw new Error("An account with this email address already exists.");
+  if (existingUser) {
+    throw new AuthValidationError("username", "This username is already taken. Please choose another.");
+  }
+
+  const existingEmail = db.users.find(
+    (u) => u.email.toLowerCase() === cleanEmail.toLowerCase()
+  );
+  if (existingEmail) {
+    throw new AuthValidationError("email", "An account with this email address already exists.");
   }
 
   const salt = crypto.randomBytes(16).toString("hex");
-  const hash = hashPassword(cleanPassword, salt);
+  const hash = hashPassword(rawPassword, salt);
   const userId = `usr_${crypto.randomBytes(12).toString("hex")}`;
 
   const newUser = {
     id: userId,
-    username: cleanUsername,
+    username: rawUsername,
     email: cleanEmail,
     displayName: cleanDisplayName,
     salt,
@@ -143,8 +176,11 @@ export function loginUser({ identifier, password, ip = "127.0.0.1" }) {
   const cleanIdent = String(identifier ?? "").trim().toLowerCase();
   const cleanPass = String(password ?? "");
 
-  if (!cleanIdent || !cleanPass) {
-    throw new Error("Please enter both username/email and password.");
+  if (!cleanIdent) {
+    throw new AuthValidationError("identifier", "Please enter your username or email.");
+  }
+  if (!cleanPass) {
+    throw new AuthValidationError("password", "Please enter your password.");
   }
 
   // Rate limiting check

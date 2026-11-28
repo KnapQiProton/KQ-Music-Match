@@ -107,6 +107,18 @@ const dom = {
   registerForm: document.getElementById("register-form"),
   loginError: document.getElementById("login-error"),
   registerError: document.getElementById("register-error"),
+  loginIdentInput: document.getElementById("login-ident"),
+  loginPasswordInput: document.getElementById("login-password"),
+  loginIdentError: document.getElementById("login-ident-error"),
+  loginPassError: document.getElementById("login-pass-error"),
+  regUsernameInput: document.getElementById("reg-username"),
+  regEmailInput: document.getElementById("reg-email"),
+  regDisplayInput: document.getElementById("reg-display"),
+  regPasswordInput: document.getElementById("reg-password"),
+  regUserError: document.getElementById("reg-user-error"),
+  regEmailError: document.getElementById("reg-email-error"),
+  regDisplayError: document.getElementById("reg-display-error"),
+  regPassError: document.getElementById("reg-pass-error"),
   authTabLogin: document.getElementById("auth-tab-login"),
   authTabRegister: document.getElementById("auth-tab-register"),
   authDialogTitle: document.getElementById("auth-dialog-title"),
@@ -387,6 +399,22 @@ function applyLang(lang) {
   const regSwitchBtn = document.getElementById("reg-switch-btn");
   if (regSwitchBtn) regSwitchBtn.textContent = t("subtext_login_here", next);
 
+  if (dom.loginIdentInput) {
+    dom.loginIdentInput.placeholder = next === "id" ? "cth. musicexplorer" : "e.g. musicexplorer";
+  }
+  if (dom.regUsernameInput) {
+    dom.regUsernameInput.placeholder = next === "id" ? "cth. sonicexplorer" : "e.g. sonicexplorer";
+  }
+  if (dom.regEmailInput) {
+    dom.regEmailInput.placeholder = next === "id" ? "kamu@domain.com" : "you@domain.com";
+  }
+  if (dom.regDisplayInput) {
+    dom.regDisplayInput.placeholder = next === "id" ? "cth. Alice" : "e.g. Alice";
+  }
+  if (dom.regPasswordInput) {
+    dom.regPasswordInput.placeholder = next === "id" ? "Minimal 6 karakter" : "At least 6 characters";
+  }
+
   const userSyncBtnLabel = document.getElementById("user-sync-btn-label");
   if (userSyncBtnLabel) userSyncBtnLabel.textContent = t("nav_sync_library", next);
   const userLogoutLabel = document.getElementById("user-logout-label");
@@ -471,6 +499,75 @@ function closeAuthModal() {
   clearAuthErrors();
 }
 
+function setFieldError(inputEl, errorEl, message) {
+  if (inputEl) {
+    inputEl.classList.add("is-invalid");
+    inputEl.classList.remove("is-valid");
+  }
+  if (errorEl) {
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+}
+
+function clearFieldError(inputEl, errorEl, markValid = false) {
+  if (inputEl) {
+    inputEl.classList.remove("is-invalid");
+    if (markValid && inputEl.value.trim().length > 0) {
+      inputEl.classList.add("is-valid");
+    } else {
+      inputEl.classList.remove("is-valid");
+    }
+  }
+  if (errorEl) {
+    errorEl.textContent = "";
+    errorEl.hidden = true;
+  }
+}
+
+function validateUsername(val) {
+  const s = String(val ?? "");
+  const trimmed = s.trim();
+  if (!trimmed) {
+    return t("err_user_required", state.lang);
+  }
+  if (trimmed.length < 3) {
+    return t("err_user_length", state.lang);
+  }
+  if (trimmed.length > 30) {
+    return t("err_user_length", state.lang);
+  }
+  if (/\s/.test(s)) {
+    return t("err_user_spaces", state.lang);
+  }
+  if (!/^[a-zA-Z0-9_-]+$/.test(trimmed)) {
+    return t("err_user_format", state.lang);
+  }
+  return null;
+}
+
+function validateEmail(val) {
+  const s = String(val ?? "").trim();
+  if (!s) {
+    return t("err_email_required", state.lang);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
+    return t("err_email_format", state.lang);
+  }
+  return null;
+}
+
+function validatePassword(val) {
+  const s = String(val ?? "");
+  if (!s) {
+    return t("err_pass_required", state.lang);
+  }
+  if (s.length < 6) {
+    return t("err_pass_length", state.lang);
+  }
+  return null;
+}
+
 function clearAuthErrors() {
   if (dom.loginError) {
     dom.loginError.hidden = true;
@@ -480,6 +577,12 @@ function clearAuthErrors() {
     dom.registerError.hidden = true;
     dom.registerError.textContent = "";
   }
+  clearFieldError(dom.loginIdentInput, dom.loginIdentError);
+  clearFieldError(dom.loginPasswordInput, dom.loginPassError);
+  clearFieldError(dom.regUsernameInput, dom.regUserError);
+  clearFieldError(dom.regEmailInput, dom.regEmailError);
+  clearFieldError(dom.regDisplayInput, dom.regDisplayError);
+  clearFieldError(dom.regPasswordInput, dom.regPassError);
 }
 
 function switchAuthTab(tab) {
@@ -512,8 +615,25 @@ async function handleLoginSubmit(event) {
   event.preventDefault();
   clearAuthErrors();
   const formData = new FormData(dom.loginForm);
-  const identifier = formData.get("identifier");
-  const password = formData.get("password");
+  const identifier = String(formData.get("identifier") || "").trim();
+  const password = String(formData.get("password") || "");
+
+  let hasError = false;
+  let firstInvalid = null;
+  if (!identifier) {
+    setFieldError(dom.loginIdentInput, dom.loginIdentError, t("err_ident_required", state.lang));
+    hasError = true;
+    if (!firstInvalid) firstInvalid = dom.loginIdentInput;
+  }
+  if (!password) {
+    setFieldError(dom.loginPasswordInput, dom.loginPassError, t("err_pass_required", state.lang));
+    hasError = true;
+    if (!firstInvalid) firstInvalid = dom.loginPasswordInput;
+  }
+  if (hasError) {
+    firstInvalid?.focus();
+    return;
+  }
 
   const submitBtn = document.getElementById("login-submit-btn");
   const spinner = submitBtn?.querySelector(".spinner");
@@ -542,9 +662,17 @@ async function handleLoginSubmit(event) {
     closeAuthModal();
     showToast(t("login_success", state.lang, { name: result.user.displayName || result.user.username }));
   } catch (err) {
-    if (dom.loginError) {
-      dom.loginError.textContent = err.message || "Login failed.";
-      dom.loginError.hidden = false;
+    if (err.field === "identifier") {
+      setFieldError(dom.loginIdentInput, dom.loginIdentError, err.message);
+      dom.loginIdentInput?.focus();
+    } else if (err.field === "password") {
+      setFieldError(dom.loginPasswordInput, dom.loginPassError, err.message);
+      dom.loginPasswordInput?.focus();
+    } else {
+      if (dom.loginError) {
+        dom.loginError.textContent = err.message || t("err_login_invalid", state.lang);
+        dom.loginError.hidden = false;
+      }
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
@@ -556,10 +684,39 @@ async function handleRegisterSubmit(event) {
   event.preventDefault();
   clearAuthErrors();
   const formData = new FormData(dom.registerForm);
-  const username = formData.get("username");
-  const email = formData.get("email");
-  const displayName = formData.get("displayName");
-  const password = formData.get("password");
+  const username = String(formData.get("username") || "");
+  const email = String(formData.get("email") || "");
+  const displayName = String(formData.get("displayName") || "");
+  const password = String(formData.get("password") || "");
+
+  // Pre-validate fields with clear descriptive errors
+  const userErr = validateUsername(username);
+  const emailErr = validateEmail(email);
+  const passErr = validatePassword(password);
+
+  let hasError = false;
+  let firstInvalid = null;
+
+  if (userErr) {
+    setFieldError(dom.regUsernameInput, dom.regUserError, userErr);
+    hasError = true;
+    if (!firstInvalid) firstInvalid = dom.regUsernameInput;
+  }
+  if (emailErr) {
+    setFieldError(dom.regEmailInput, dom.regEmailError, emailErr);
+    hasError = true;
+    if (!firstInvalid) firstInvalid = dom.regEmailInput;
+  }
+  if (passErr) {
+    setFieldError(dom.regPasswordInput, dom.regPassError, passErr);
+    hasError = true;
+    if (!firstInvalid) firstInvalid = dom.regPasswordInput;
+  }
+
+  if (hasError) {
+    firstInvalid?.focus();
+    return;
+  }
 
   const submitBtn = document.getElementById("reg-submit-btn");
   const spinner = submitBtn?.querySelector(".spinner");
@@ -579,9 +736,20 @@ async function handleRegisterSubmit(event) {
     closeAuthModal();
     showToast(t("register_success", state.lang, { name: result.user.displayName || result.user.username }));
   } catch (err) {
-    if (dom.registerError) {
-      dom.registerError.textContent = err.message || "Registration failed.";
-      dom.registerError.hidden = false;
+    if (err.field === "username") {
+      setFieldError(dom.regUsernameInput, dom.regUserError, err.message);
+      dom.regUsernameInput?.focus();
+    } else if (err.field === "email") {
+      setFieldError(dom.regEmailInput, dom.regEmailError, err.message);
+      dom.regEmailInput?.focus();
+    } else if (err.field === "password") {
+      setFieldError(dom.regPasswordInput, dom.regPassError, err.message);
+      dom.regPasswordInput?.focus();
+    } else {
+      if (dom.registerError) {
+        dom.registerError.textContent = err.message || t("err_general", state.lang);
+        dom.registerError.hidden = false;
+      }
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
@@ -1655,6 +1823,67 @@ function init() {
   dom.registerForm?.addEventListener("submit", handleRegisterSubmit);
   dom.authTabLogin?.addEventListener("click", () => switchAuthTab("login"));
   dom.authTabRegister?.addEventListener("click", () => switchAuthTab("register"));
+
+  // Real-time field validation listeners
+  dom.regUsernameInput?.addEventListener("input", () => {
+    const val = dom.regUsernameInput.value;
+    if (/\s/.test(val)) {
+      setFieldError(dom.regUsernameInput, dom.regUserError, t("err_user_spaces", state.lang));
+    } else if (dom.regUserError && !dom.regUserError.hidden) {
+      const err = validateUsername(val);
+      if (!err) clearFieldError(dom.regUsernameInput, dom.regUserError, true);
+    }
+  });
+
+  dom.regUsernameInput?.addEventListener("blur", () => {
+    if (dom.regUsernameInput.value.length > 0) {
+      const err = validateUsername(dom.regUsernameInput.value);
+      if (err) setFieldError(dom.regUsernameInput, dom.regUserError, err);
+      else clearFieldError(dom.regUsernameInput, dom.regUserError, true);
+    }
+  });
+
+  dom.regEmailInput?.addEventListener("input", () => {
+    if (dom.regEmailError && !dom.regEmailError.hidden) {
+      const err = validateEmail(dom.regEmailInput.value);
+      if (!err) clearFieldError(dom.regEmailInput, dom.regEmailError, true);
+    }
+  });
+
+  dom.regEmailInput?.addEventListener("blur", () => {
+    if (dom.regEmailInput.value.length > 0) {
+      const err = validateEmail(dom.regEmailInput.value);
+      if (err) setFieldError(dom.regEmailInput, dom.regEmailError, err);
+      else clearFieldError(dom.regEmailInput, dom.regEmailError, true);
+    }
+  });
+
+  dom.regPasswordInput?.addEventListener("input", () => {
+    if (dom.regPassError && !dom.regPassError.hidden) {
+      const err = validatePassword(dom.regPasswordInput.value);
+      if (!err) clearFieldError(dom.regPasswordInput, dom.regPassError, true);
+    }
+  });
+
+  dom.regPasswordInput?.addEventListener("blur", () => {
+    if (dom.regPasswordInput.value.length > 0) {
+      const err = validatePassword(dom.regPasswordInput.value);
+      if (err) setFieldError(dom.regPasswordInput, dom.regPassError, err);
+      else clearFieldError(dom.regPasswordInput, dom.regPassError, true);
+    }
+  });
+
+  dom.loginIdentInput?.addEventListener("input", () => {
+    if (dom.loginIdentError && !dom.loginIdentError.hidden && dom.loginIdentInput.value.trim()) {
+      clearFieldError(dom.loginIdentInput, dom.loginIdentError);
+    }
+  });
+
+  dom.loginPasswordInput?.addEventListener("input", () => {
+    if (dom.loginPassError && !dom.loginPassError.hidden && dom.loginPasswordInput.value) {
+      clearFieldError(dom.loginPasswordInput, dom.loginPassError);
+    }
+  });
 
   // Check existing session
   fetchMe().then((user) => {

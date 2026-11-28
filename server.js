@@ -49,7 +49,11 @@ app.post("/api/auth/register", (req, res) => {
     const result = registerUser({ username, email, password, displayName });
     res.status(201).json({ ok: true, ...result });
   } catch (error) {
-    apiError(res, 400, error.message || "Registration failed.");
+    res.status(400).json({
+      ok: false,
+      field: error.field || null,
+      error: error.message || "Registration failed.",
+    });
   }
 });
 
@@ -60,7 +64,11 @@ app.post("/api/auth/login", (req, res) => {
     const result = loginUser({ identifier, password, ip });
     res.json({ ok: true, ...result });
   } catch (error) {
-    apiError(res, 401, error.message || "Login failed.");
+    res.status(401).json({
+      ok: false,
+      field: error.field || null,
+      error: error.message || "Login failed.",
+    });
   }
 });
 
