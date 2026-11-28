@@ -655,11 +655,12 @@
 
         <!-- Login Form -->
         <form id="login-form" class="auth-form" novalidate>
-          <div class="auth-field">
+          <div class="auth-field" id="field-login-ident">
             <label for="login-ident" id="login-ident-label">Username or email</label>
             <input type="text" id="login-ident" name="identifier" required autocomplete="username" placeholder="e.g. musicexplorer" />
+            <div class="field-error" id="login-ident-error" role="alert" hidden></div>
           </div>
-          <div class="auth-field">
+          <div class="auth-field" id="field-login-pass">
             <div class="auth-field-header">
               <label for="login-password" id="login-pass-label">Password</label>
               <button type="button" class="password-toggle" data-action="toggle-pass" data-target="login-password" aria-label="Toggle password visibility">
@@ -668,6 +669,7 @@
               </button>
             </div>
             <input type="password" id="login-password" name="password" required autocomplete="current-password" placeholder="••••••••" />
+            <div class="field-error" id="login-pass-error" role="alert" hidden></div>
           </div>
           <div class="auth-error" id="login-error" role="alert" hidden></div>
           <button type="submit" class="primary-button auth-submit" id="login-submit-btn">
@@ -682,20 +684,23 @@
 
         <!-- Register Form -->
         <form id="register-form" class="auth-form" novalidate hidden>
-          <div class="auth-field">
+          <div class="auth-field" id="field-reg-user">
             <label for="reg-username" id="reg-user-label">Username</label>
             <input type="text" id="reg-username" name="username" required autocomplete="username" placeholder="e.g. sonicexplorer" />
+            <div class="field-error" id="reg-user-error" role="alert" hidden></div>
             <span class="auth-field-hint" id="reg-user-hint">3–30 characters (letters, numbers, dashes)</span>
           </div>
-          <div class="auth-field">
+          <div class="auth-field" id="field-reg-email">
             <label for="reg-email" id="reg-email-label">Email address</label>
             <input type="email" id="reg-email" name="email" required autocomplete="email" placeholder="you@domain.com" />
+            <div class="field-error" id="reg-email-error" role="alert" hidden></div>
           </div>
-          <div class="auth-field">
+          <div class="auth-field" id="field-reg-display">
             <label for="reg-display" id="reg-display-label">Display name (optional)</label>
             <input type="text" id="reg-display" name="displayName" autocomplete="name" placeholder="e.g. Alice" />
+            <div class="field-error" id="reg-display-error" role="alert" hidden></div>
           </div>
-          <div class="auth-field">
+          <div class="auth-field" id="field-reg-pass">
             <div class="auth-field-header">
               <label for="reg-password" id="reg-pass-label">Password</label>
               <button type="button" class="password-toggle" data-action="toggle-pass" data-target="reg-password" aria-label="Toggle password visibility">
@@ -704,6 +709,7 @@
               </button>
             </div>
             <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 6 characters" minlength="6" />
+            <div class="field-error" id="reg-pass-error" role="alert" hidden></div>
           </div>
           <div class="auth-error" id="register-error" role="alert" hidden></div>
           <button type="submit" class="primary-button auth-submit" id="reg-submit-btn">
