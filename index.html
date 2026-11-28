@@ -688,7 +688,7 @@
             <label for="reg-username" id="reg-user-label">Username</label>
             <input type="text" id="reg-username" name="username" required autocomplete="username" placeholder="e.g. sonicexplorer" />
             <div class="field-error" id="reg-user-error" role="alert" hidden></div>
-            <span class="auth-field-hint" id="reg-user-hint">3–30 characters (letters, numbers, dashes)</span>
+            <span class="auth-field-hint" id="reg-user-hint">2–30 characters (letters, numbers, spaces, dots)</span>
           </div>
           <div class="auth-field" id="field-reg-email">
             <label for="reg-email" id="reg-email-label">Email address</label>
@@ -708,7 +708,7 @@
                 <svg class="pass-hide" aria-hidden="true"><use href="#i-eye-off" /></svg>
               </button>
             </div>
-            <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 6 characters" minlength="6" />
+            <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 4 characters" minlength="4" />
             <div class="field-error" id="reg-pass-error" role="alert" hidden></div>
           </div>
           <div class="auth-error" id="register-error" role="alert" hidden></div>
@@ -730,6 +730,6 @@
       <p class="noscript">KQ Music Match membutuhkan JavaScript untuk mencari lagu dan menghitung kemiripan.</p>
     </noscript>
 
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./app.js?v=2.2"></script>
   </body>
 </html>

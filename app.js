@@ -526,21 +526,17 @@ function clearFieldError(inputEl, errorEl, markValid = false) {
 }
 
 function validateUsername(val) {
-  const s = String(val ?? "");
-  const trimmed = s.trim();
-  if (!trimmed) {
+  const s = String(val ?? "").trim().replace(/\s+/g, " ");
+  if (!s) {
     return t("err_user_required", state.lang);
   }
-  if (trimmed.length < 3) {
+  if (s.length < 2) {
     return t("err_user_length", state.lang);
   }
-  if (trimmed.length > 30) {
+  if (s.length > 30) {
     return t("err_user_length", state.lang);
   }
-  if (/\s/.test(s)) {
-    return t("err_user_spaces", state.lang);
-  }
-  if (!/^[a-zA-Z0-9_-]+$/.test(trimmed)) {
+  if (!/^[a-zA-Z0-9_.\- ]+$/.test(s)) {
     return t("err_user_format", state.lang);
   }
   return null;
@@ -562,7 +558,7 @@ function validatePassword(val) {
   if (!s) {
     return t("err_pass_required", state.lang);
   }
-  if (s.length < 6) {
+  if (s.length < 4) {
     return t("err_pass_length", state.lang);
   }
   return null;
@@ -1826,11 +1822,8 @@ function init() {
 
   // Real-time field validation listeners
   dom.regUsernameInput?.addEventListener("input", () => {
-    const val = dom.regUsernameInput.value;
-    if (/\s/.test(val)) {
-      setFieldError(dom.regUsernameInput, dom.regUserError, t("err_user_spaces", state.lang));
-    } else if (dom.regUserError && !dom.regUserError.hidden) {
-      const err = validateUsername(val);
+    if (dom.regUserError && !dom.regUserError.hidden) {
+      const err = validateUsername(dom.regUsernameInput.value);
       if (!err) clearFieldError(dom.regUsernameInput, dom.regUserError, true);
     }
   });
