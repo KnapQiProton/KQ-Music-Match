@@ -27,7 +27,9 @@
 - **Full-Featured Audio Preview Player:** 30-second audio stream playback with live HTML5 Canvas audio spectrum visualizer, volume slider control with mute toggle, keyboard shortcuts, and MediaSession integration.
 - **Bilingual Interface (English & Indonesian):** Seamless one-click language toggle (English default, Indonesian selectable).
 - **Light & Dark Themes:** Glassmorphism UI with smooth CSS transitions and persistent theme storage.
-- **Account & Cloud Library Sync:** Optional secure user authentication (salt + scrypt password hashing, rate limiting, timing-safe equality) with cloud synchronization of likes, history, and custom weights.
+- **Account & Cloud Library Sync:** Optional secure user authentication (salt + scrypt password hashing, minimum 8-character passwords, rate limiting, timing-safe equality, SHA-256 hashed session tokens, `httpOnly` cookie sessions) with cloud synchronization of likes, dislikes, hidden artists, history, and custom weights.
+- **Negative Feedback & Focus:** Mark any result as "not for me" to remove it and teach Your Taste to move away from it, hide an artist entirely, or re-rank the current wave around a single "more like this" track without changing the seed.
+- **Score Breakdowns:** Every result can expand its per-feature score contributions (tempo, genre, graph, Jaccard overlap, recency, and more) so each number can be checked, not just trusted.
 - **Dual Deployment Architecture:**
   - **Full-Stack Node.js Mode:** Serves high-speed cached API proxies, YouTube Up-Next / Spotify scrapers, and persistent user databases.
   - **Static GitHub Pages Mode:** Fully functional client-side adapter utilizing Deezer JSONP and direct streaming—zero server infrastructure needed!
@@ -75,7 +77,7 @@ npm start
 | **Wild Discovery** | Distanced neighbors, adjacent genre bridges, deep cuts | Safe, conventional recommendations |
 | **Your Taste** | Feature & genre centroid across your saved library | Rapidly changing taste, tracks you haven't liked yet |
 
-Scores range from **0 to 100**, representing normalized relative affinity within the candidate pool.
+Scores range from **0 to 100** as absolute weighted similarities for each method, so the same method's score stays comparable across waves. The Blend view additionally normalizes each method against its own top result before applying your weights. Expand any result to see its per-feature contributions.
 
 ---
 
@@ -89,12 +91,13 @@ When running the Node.js server (`server.js`):
 | `GET /api/chart` | `GET` | Daily seed tracks from global top charts |
 | `GET /api/search?q=` | `GET` | Search tracks and artists |
 | `GET /api/seed/:id` | `GET` | Detailed track profile, 5D features, and related artists |
-| `POST /api/lab/:id` | `POST` | Generate 7 recommendation matrices for seed track with candidate waves |
+| `POST /api/lab/:id` | `POST` | Generate 7 recommendation matrices for seed track with candidate waves. Body accepts `likes`, `wave`, `dislikes`, `hiddenArtistIds`, and optional `focusId` |
+| `GET /api/lab/:id?wave=&focusId=` | `GET` | Same lab without likes; `hiddenArtists` accepts comma-separated artist IDs |
 | `GET /api/audio/:id` | `GET` | Audio preview proxy with range requests and token refresh |
-| `POST /api/auth/register` | `POST` | Create a user account |
-| `POST /api/auth/login` | `POST` | Authenticate and obtain session token |
-| `GET /api/auth/me` | `GET` | Fetch authenticated user profile & cloud library |
-| `POST /api/auth/sync` | `POST` | Synchronize saved likes, history, and custom weights |
+| `POST /api/auth/register` | `POST` | Create a user account (password minimum 8 characters). Sets an `httpOnly` session cookie; no token is returned in the body |
+| `POST /api/auth/login` | `POST` | Authenticate and set the session cookie |
+| `GET /api/auth/me` | `GET` | Fetch authenticated user profile & cloud library (cookie, or legacy Bearer token which is migrated to a cookie) |
+| `POST /api/auth/sync` | `POST` | Synchronize saved likes, dislikes, hidden artists, history, and custom weights |
 
 ---
 
@@ -126,10 +129,25 @@ KQ-Music-Match/
 │       ├── state.js       # App state, storage keys & unified API client
 │       ├── ui.js          # Hero, seed card, 5D radar & collection components
 │       └── views.js       # Recommendations, Compare, and Blend matrix views
+├── scripts/
+│   └── sync-client-copies.mjs # Keeps public/js copies of methods/genres in sync with src/
+├── test/                  # Node test suite for scoring, waves, and auth
 └── .github/
     └── workflows/
         └── deploy.yml     # Automated GitHub Pages CI/CD deployment workflow
 ```
+
+---
+
+## Developer scripts
+
+```bash
+npm test            # Scoring, wave, dedupe, and auth tests (node --test)
+npm run sync:client # Copy src/methods.js and src/genres.js into public/js/
+npm run check:client # Fail if the client copies drifted from src/
+```
+
+The static GitHub Pages build runs the same scoring engines in the browser through `public/js/clientLab.js`, so the copies above must stay identical to `src/`.
 
 ---
 

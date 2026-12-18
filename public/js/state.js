@@ -123,6 +123,8 @@ export const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce
 
 const STORAGE = {
   likes: "kq.likes.v1",
+  dislikes: "kq.dislikes.v1",
+  hiddenArtists: "kq.hiddenArtists.v1",
   history: "kq.history.v1",
   weights: "kq.weights.v1",
   method: "kq.method.v1",
@@ -227,7 +229,15 @@ function writeJson(key, value) {
 }
 
 export function loadLikes() {
-  const raw = readJson(STORAGE.likes, null, LEGACY_STORAGE.likes) ?? [];
+  return loadSavedTracks(STORAGE.likes, LEGACY_STORAGE.likes);
+}
+
+export function loadDislikes() {
+  return loadSavedTracks(STORAGE.dislikes, null);
+}
+
+function loadSavedTracks(key, legacyKey) {
+  const raw = readJson(key, null, legacyKey) ?? [];
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item) => item && Number.isFinite(Number(item.id)))
@@ -256,6 +266,31 @@ export function loadLikes() {
 
 export function saveLikes(likes) {
   writeJson(STORAGE.likes, likes.slice(0, 40));
+}
+
+export function saveDislikes(dislikes) {
+  writeJson(STORAGE.dislikes, dislikes.slice(0, 40));
+}
+
+export function loadHiddenArtists() {
+  const raw = readJson(STORAGE.hiddenArtists, null, null) ?? [];
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  return raw
+    .map((item) => ({
+      artistId: Number(item?.artistId ?? item),
+      artist: String(item?.artist || "").slice(0, 200),
+    }))
+    .filter((item) => {
+      if (!item.artistId || seen.has(item.artistId)) return false;
+      seen.add(item.artistId);
+      return true;
+    })
+    .slice(0, 50);
+}
+
+export function saveHiddenArtists(hiddenArtists) {
+  writeJson(STORAGE.hiddenArtists, hiddenArtists.slice(0, 50));
 }
 
 export function loadHistory() {
@@ -467,18 +502,25 @@ export async function getSeed(id, signal) {
   }
 }
 
-export async function getLab(id, likes, signal, wave = 0) {
-  if (IS_STATIC_HOST) return clientGetLab(id, likes, wave);
+export async function getLab(id, likes, signal, wave = 0, options = {}) {
+  const body = {
+    likes,
+    wave,
+    dislikes: options.dislikes || [],
+    hiddenArtistIds: options.hiddenArtistIds || [],
+    focusId: options.focusId || null,
+  };
+  if (IS_STATIC_HOST) return clientGetLab(id, likes, wave, options);
   try {
     const payload = await request(`/api/lab/${id}`, {
       method: "POST",
-      body: { likes, wave },
+      body,
       signal,
     });
     if (!payload?.methods || !payload?.seed) throw new Error("Lab tidak mengembalikan hasil.");
     return payload;
   } catch (err) {
     console.warn("[api] Lab API unavailable, using client-side fallback:", err.message);
-    return clientGetLab(id, likes, wave);
+    return clientGetLab(id, likes, wave, options);
   }
 }

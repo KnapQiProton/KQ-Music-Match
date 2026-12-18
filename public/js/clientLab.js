@@ -1,4 +1,4 @@
-import { buildMethods } from "./methods.js";
+import { buildFocus, buildMethods } from "./methods.js";
 import { normalizeGenres } from "./genres.js";
 
 const API = "https://api.deezer.com";
@@ -131,7 +131,7 @@ export async function clientGetSeed(seedId) {
   return seed;
 }
 
-export async function clientGetLab(seedId, likes = [], wave = 0) {
+export async function clientGetLab(seedId, likes = [], wave = 0, options = {}) {
   const seed = await clientGetSeed(seedId);
   const [artistTop, albumTracks, relatedTops] = await Promise.all([
     seed.artistId ? jsonp(`${API}/artist/${seed.artistId}/top?limit=12`).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
@@ -166,24 +166,36 @@ export async function clientGetLab(seedId, likes = [], wave = 0) {
   const candidates = allCandidates.slice(safeWave * W_SIZE, (safeWave + 1) * W_SIZE);
 
   const seedNeighbors = new Set((seed.related || []).map((a) => a.id));
-  const methods = buildMethods(seed, candidates, {
+  const withFeatures = (item) => ({ ...item, features: featuresOfClient(item) });
+  const cleanDislikes = (options.dislikes || []).filter((item) => item && item.id).map(withFeatures);
+  const context = {
     seedRelatedIds: seedNeighbors,
     seedNeighbors,
     neighborsByArtist: new Map(),
     seedFans: seed.artistFans,
-    likes: (likes || []).filter((l) => l && l.id).map((l) => ({ ...l, features: featuresOfClient(l) })),
-  });
+    likes: (likes || []).filter((l) => l && l.id).map(withFeatures),
+    dislikes: cleanDislikes,
+    hiddenArtistIds: options.hiddenArtistIds || [],
+  };
+  const methods = buildMethods(seed, candidates, context);
+  const focusId = Number(options.focusId) || null;
+  const focusTrack = focusId ? candidates.find((c) => Number(c.id) === focusId) || null : null;
+  const focus = focusTrack ? buildFocus(focusTrack, candidates, context) : null;
 
   return {
     seed,
     candidates,
     methods,
+    focus,
     meta: {
       generatedAt: new Date().toISOString(),
       wave: safeWave,
       waveCount,
       candidateCount: candidates.length,
       likesUsed: likes.length,
+      dislikesUsed: cleanDislikes.length,
+      hiddenArtistsUsed: (options.hiddenArtistIds || []).length,
+      focusUsed: Boolean(focus),
     },
   };
 }

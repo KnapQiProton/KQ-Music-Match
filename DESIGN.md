@@ -69,7 +69,9 @@ Lavender dipakai hemat. Kalau semua hal berwarna lavender, tidak ada yang terasa
 - **Manrope** untuk UI dan paragraf. Bentuknya netral dan tetap enak dibaca di ukuran kecil.
 - **IBM Plex Mono** untuk nomor metode, label teknis, skor, dan waktu. Angka monospaced membantu orang membandingkan kolom.
 
-Skala teks tidak memakai rem yang seragam untuk semua hal. Judul hero besar dan rapat, label metode kecil dan renggang, skor tetap tenang. Ini hierarki lewat ukuran dan warna, bukan lewat kotak dan bayangan.
+Skala teks tidak memakai rem yang seragam untuk semua hal. Judul hero besar dan rapat, label metode kecil dan renggang, skor tetap tenang. Ini hierarki lewat ukuran dan warna. Bayangan hanya dipakai pada elemen yang benar-benar melayang di atas konten lain: popover pencarian, pemutar, dan toast. Kartu hero datar tanpa bayangan.
+
+Gradien latar punya tugas yang sama: radial lembut di kanan atas menandai area hero tempat seed ditampilkan, dan linear vertikal memberi kedalaman dari header ke halaman tanpa memotong teks. Keduanya memakai token tema (`--sky`, `--ink`) dengan intensitas rendah, jadi tidak berubah menjadi hiasan yang bersaing dengan cover.
 
 ### Layout
 
@@ -106,7 +108,7 @@ Skala teks tidak memakai rem yang seragam untuk semua hal. Judul hero besar dan 
 
 Penonton Sama memakai **Jaccard**, yaitu irisan dibagi gabungan dua daftar tetangga. Daftar diminta dengan batas 20 untuk kedua sisi, jadi ukuran daftar relatif sebanding. Jaccard simetris dan menghukum irisan yang sangat tipis, sehingga skor tinggi benar-benar berarti banyak tetangga yang sama. Konsekuensinya metode ini lebih keras daripada overlap coefficient: kalau dua artis hanya berbagi satu atau dua nama dari 20, skornya tetap rendah. KQ Music Match membiarkan hasilnya sedikit dan jujur daripada menaikkan skor dengan pembagi yang lebih longgar. Daftar tetangga hanya diambil untuk sampai 15 artis kandidat per gelombang, jadi tidak semua kandidat punya skor di metode ini.
 
-Skor tiap metode dinormalisasi ke 0 sampai 100 di dalam kandidat gelombang yang sedang dibuka. Ini bukan probabilitas, dan skor antar gelombang tidak bisa dibandingkan langsung karena kandidatnya berbeda. Metode dengan data tipis bisa memberi skor tinggi hanya karena kandidatnya juga lemah. UI menulis catatan saat BPM atau gain tidak tersedia, dan metode yang benar-benar tidak punya data ditandai tidak tersedia.
+Skor tiap metode adalah kemiripan berbobot absolut 0 sampai 100, bukan probabilitas dan bukan normalisasi minimum-maksimum di dalam gelombang. Karena itu skor metode yang sama bisa dibandingkan antar gelombang: kandidat gelombang pertama memang dinilai dengan rumus yang sama. Metode dengan data tipis tetap bisa memberi skor tinggi saat kandidatnya lemah, misalnya Penonton Sama yang hanya berbagi satu tetangga. Racikan adalah pengecualian: ia menormalkan tiap metode terhadap hasil teratasnya sebelum memakai bobot. UI menulis catatan saat BPM atau gain tidak tersedia, dan metode yang benar-benar tidak punya data ditandai tidak tersedia. Tiap hasil membawa rincian kontribusi per fitur yang bisa dibuka.
 
 ## Pipeline data
 
@@ -117,7 +119,8 @@ Skor tiap metode dinormalisasi ke 0 sampai 100 di dalam kandidat gelombang yang 
 5. Untuk gelombang yang diminta, ambil detail track dan metadata album untuk genre, label, dan tahun.
 6. Ambil daftar artis terkait untuk sampai 15 artis kandidat di gelombang itu. Data ini dipakai Penonton Sama.
 7. Skor semua metode, urutkan, lalu ambil 12 hasil per metode dengan batas maksimal 2 lagu per artis. Kalau hasil kurang dari 12, sisa diisi dari overflow.
-8. Selera Kamu hanya dihitung kalau ada minimal dua like. Like dikirim dari browser, dibersihkan di server, dan tidak disimpan.
+8. Selera Kamu hanya dihitung kalau ada minimal dua like. Like dikirim dari browser, dibersihkan di server, dan tidak disimpan. Lagu yang ditandai kurang cocok dan artis yang disembunyikan dikeluarkan dari semua hasil; Selera Kamu juga menjauh dari pusat fitur lagu yang ditolak.
+9. Kalau ada lagu fokus ("lebih seperti ini"), kandidat gelombang yang sama diurutkan ulang menurut kemiripan ke lagu fokus di respons `focus`, tanpa mengganti seed. Setelah gelombang pertama tampil, klien mengambil gelombang berikutnya di latar belakang supaya tombol gelombang instan.
 
 Pool kandidat dibatasi supaya lab pertama selesai dalam hitungan detik dan tidak memicu rate limit Deezer. Gelombang pertama memuat 20 lagu, jadi detail dan daftar tetangga tidak diambil untuk seluruh pool sekaligus. Konsekuensinya, KQ Music Match bukan mesin pencari katalog global. Ini lab untuk satu lingkaran seed, dengan beberapa gelombang untuk mencoba arah yang berbeda.
 
@@ -156,8 +159,8 @@ Yang ditampilkan adalah skor asli tiap metode, bukan skor yang sudah dinormalisa
 
 ## State dan URL
 
-- URL menyimpan `track`, `method`, `view`, dan `wave`, ditulis dengan `replaceState` supaya tidak membanjiri riwayat browser. `wave` dihilangkan saat bernilai 0.
-- Like, riwayat, bobot, metode terakhir, dan tema disimpan di localStorage. Tampilan mengikuti URL.
+- URL menyimpan `track`, `method`, `view`, `wave`, dan `focus`, ditulis dengan `replaceState` supaya tidak membanjiri riwayat browser. `wave` dihilangkan saat bernilai 0.
+- Like, dislike, artis tersembunyi, riwayat, bobot, metode terakhir, dan tema disimpan di localStorage. Tampilan mengikuti URL. Kalau pengguna masuk, like, dislike, artis tersembunyi, riwayat, dan bobot juga disinkronkan ke akun lewat cookie sesi `httpOnly`; token sesi disimpan di server sebagai hash SHA-256 dan kata sandi minimal 8 karakter.
 - Like di klien dibatasi 40, riwayat 12, bobot dibulatkan ke kelipatan 5.
 - Like dikirim ke server hanya saat menghitung ulang lab. Server membatasi 30 like dan tidak menyimpan profil.
 - Setiap like memicu hitung ulang dengan debounce 350 ms supaya klik beruntun tidak menghasilkan beberapa permintaan lab.
@@ -201,10 +204,12 @@ Yang ditampilkan adalah skor asli tiap metode, bukan skor yang sudah dinormalisa
 - **Selera Kamu berbasis dua like.** Ambang rendah membuat metode ini cepat berubah dan mudah bias ke lagu yang baru disimpan.
 - **Normalisasi racikan.** Keputusan ini membuat bobot adil antar metode, tetapi menyembunyikan perbedaan kualitas absolut. Cakupan per lagu adalah kompensasinya.
 - **Bandingkan maksimal tiga.** Kolom keempat akan membuat perbandingan sulit dibaca, terutama di layar sempit.
-- **Tanpa akun.** Semua state lokal. Ini menjaga privasi, tetapi tidak ada sinkronisasi antar perangkat.
+- **Akun opsional.** Tanpa masuk, semua state tetap lokal. Kalau masuk, sesi memakai cookie `httpOnly` dan sinkronisasi hanya menambah cakupan antar perangkat, bukan menggantikan penyimpanan lokal.
 - **Deezer publik.** Tidak ada SLA. Kalau Deezer membatasi atau mengubah bentuk respons, lab bisa gagal dan hanya bisa menampilkan error yang jujur.
 
 ## Verifikasi
+
+Tes otomatis (`npm test`) mencakup oktaf BPM, Jaccard Penonton Sama, kebaruan Momentum memakai tahun berjalan, pengecualian dislike dan artis tersembunyi, ranking fokus, dedupe, gelombang yang tidak beririsan, registrasi dan login auth, sesi hash, serta sinkronisasi dislike. `npm run check:client` memastikan salinan `public/js/methods.js` dan `public/js/genres.js` sama dengan `src/`.
 
 Yang sudah diuji secara manual:
 
@@ -214,6 +219,8 @@ Yang sudah diuji secara manual:
 - Bandingkan 2 dan 3 metode, penanda irisan, dan skor asli.
 - Racikan dengan empat preset, slider, cakupan, dan urutan hasil.
 - Like, unlock Selera Kamu, hapus like, dan hitung ulang.
+- Kurang cocok, sembunyikan artis, lebih seperti ini, rincian skor, dan batalkan dari Koleksi.
+- Sign up dan sign in: validasi per field, kata sandi minimal 8 karakter, sesi cookie, dan sinkronisasi setelah masuk.
 - Koleksi, hapus per lagu, hapus riwayat, dan keadaan kosong.
 - Pemutar: seed, antrean racikan, pause, lanjut, next, prev, seek, dan error preview.
 - Keyboard: `/`, panah tab, `Home`, `End`, `Escape`.

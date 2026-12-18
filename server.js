@@ -30,13 +30,90 @@ function apiError(res, status, message) {
   return res.status(status).json({ error: message });
 }
 
+const SESSION_COOKIE = "kq_session";
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60; // seconds
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 1) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(value);
+    } catch {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 function getAuthToken(req) {
+  const cookies = parseCookies(req);
+  if (cookies[SESSION_COOKIE]) return cookies[SESSION_COOKIE];
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
     return authHeader.slice(7).trim();
   }
   return req.headers["x-auth-token"] || null;
 }
+
+function usesCookieAuth(req) {
+  return Boolean(parseCookies(req)[SESSION_COOKIE]);
+}
+
+function setSessionCookie(req, res, token) {
+  const secure =
+    process.env.NODE_ENV === "production" ||
+    req.secure ||
+    req.headers["x-forwarded-proto"] === "https";
+  const parts = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    "HttpOnly",
+    "Path=/",
+    `Max-Age=${SESSION_MAX_AGE}`,
+    "SameSite=Lax",
+  ];
+  if (secure) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+function clearSessionCookie(req, res) {
+  const secure =
+    process.env.NODE_ENV === "production" ||
+    req.secure ||
+    req.headers["x-forwarded-proto"] === "https";
+  const parts = [
+    `${SESSION_COOKIE}=`,
+    "HttpOnly",
+    "Path=/",
+    "Max-Age=0",
+    "SameSite=Lax",
+  ];
+  if (secure) parts.push("Secure");
+  res.append("Set-Cookie", parts.join("; "));
+}
+
+// Permintaan POST yang diautentikasi hanya lewat cookie wajib berasal dari
+// origin yang sama. Token Bearer (klien API lama) tidak tunduk ke cek ini.
+function csrfGuard(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD" || !usesCookieAuth(req)) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  try {
+    const expected = `${req.protocol}://${req.headers.host}`;
+    if (new URL(origin).origin !== expected) {
+      return apiError(res, 403, "Origin tidak dikenal.");
+    }
+  } catch {
+    return apiError(res, 403, "Origin tidak dikenal.");
+  }
+  return next();
+}
+
+app.use("/api/auth", csrfGuard);
 
 app.get("/api/health", (req, res) => {
   res.json({ ok: true, service: "kq-music-match", time: new Date().toISOString() });
@@ -45,13 +122,11 @@ app.get("/api/health", (req, res) => {
 // Authentication endpoints
 app.post("/api/auth/register", (req, res) => {
   const { username, email, password, displayName } = req.body || {};
-  console.log(`[auth/register] Request: username="${username}" email="${email}"`);
   try {
     const result = registerUser({ username, email, password, displayName });
-    console.log(`[auth/register] SUCCESS for user="${result.user.username}" (id=${result.user.id})`);
-    res.status(201).json({ ok: true, ...result });
+    setSessionCookie(req, res, result.token);
+    res.status(201).json({ ok: true, user: result.user });
   } catch (error) {
-    console.log(`[auth/register] FAILED: field="${error.field}" error="${error.message}"`);
     res.status(400).json({
       ok: false,
       field: error.field || null,
@@ -62,15 +137,13 @@ app.post("/api/auth/register", (req, res) => {
 
 app.post("/api/auth/login", (req, res) => {
   const { identifier, password } = req.body || {};
-  console.log(`[auth/login] Request: identifier="${identifier}"`);
   try {
     const ip = req.ip || req.socket?.remoteAddress || "127.0.0.1";
     const result = loginUser({ identifier, password, ip });
-    console.log(`[auth/login] SUCCESS for user="${result.user.username}"`);
-    res.json({ ok: true, ...result });
+    setSessionCookie(req, res, result.token);
+    res.json({ ok: true, user: result.user });
   } catch (error) {
-    console.log(`[auth/login] FAILED: field="${error.field}" error="${error.message}"`);
-    res.status(401).json({
+    res.status(error.field ? 400 : 401).json({
       ok: false,
       field: error.field || null,
       error: error.message || "Login failed.",
@@ -81,6 +154,7 @@ app.post("/api/auth/login", (req, res) => {
 app.post("/api/auth/logout", (req, res) => {
   const token = getAuthToken(req);
   if (token) logoutUser(token);
+  clearSessionCookie(req, res);
   res.json({ ok: true });
 });
 
@@ -89,6 +163,8 @@ app.get("/api/auth/me", (req, res) => {
   if (!token) return res.json({ ok: false, user: null });
   const user = getUserByToken(token);
   if (!user) return res.json({ ok: false, user: null });
+  // Klien lama yang masih mengirim token Bearer dipindahkan ke cookie.
+  if (!usesCookieAuth(req)) setSessionCookie(req, res, token);
   res.json({ ok: true, user });
 });
 
@@ -145,11 +221,21 @@ app.get("/api/seed/:id", async (req, res) => {
 async function labHandler(req, res) {
   const id = parseTrackId(req.params.id);
   if (!id) return apiError(res, 400, "ID track tidak valid.");
-  const likes = req.method === "POST" ? req.body?.likes : [];
-  const rawWave = req.method === "POST" ? req.body?.wave : req.query.wave;
+  const body = req.method === "POST" ? req.body || {} : {};
+  const likes = body.likes;
+  const rawWave = req.method === "POST" ? body.wave : req.query.wave;
   const wave = Number.isFinite(Number(rawWave)) ? Math.max(0, Math.floor(Number(rawWave))) : 0;
+  const hiddenFromQuery = String(req.query.hiddenArtists || "")
+    .split(",")
+    .map((value) => Number(value.trim()))
+    .filter(Boolean);
+  const options = {
+    dislikes: Array.isArray(body.dislikes) ? body.dislikes : [],
+    hiddenArtistIds: Array.isArray(body.hiddenArtistIds) ? body.hiddenArtistIds : hiddenFromQuery,
+    focusId: body.focusId ?? req.query.focusId ?? null,
+  };
   try {
-    const lab = await getLab(id, likes, wave);
+    const lab = await getLab(id, likes, wave, options);
     res.set("Cache-Control", "no-store");
     res.json(lab);
   } catch (error) {

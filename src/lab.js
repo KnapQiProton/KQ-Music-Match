@@ -1,5 +1,5 @@
 import { deezer, deezerSafe, mapLimit } from "./deezer.js";
-import { buildMethods } from "./methods.js";
+import { buildFocus, buildMethods } from "./methods.js";
 import { normalizeGenres } from "./genres.js";
 import { getYoutubeUpNext } from "./providers/youtube.js";
 import { getSpotifyRecommendations, getSpotifyUrl } from "./providers/spotify.js";
@@ -148,7 +148,7 @@ function minDefined(a, b) {
   return Math.min(a, b);
 }
 
-function dedupePool(candidates) {
+export function dedupePool(candidates) {
   const byTitle = new Map();
   for (const candidate of [...candidates].sort((a, b) => (b.rank || 0) - (a.rank || 0))) {
     const key = dedupeKey(candidate);
@@ -186,7 +186,7 @@ function rawPriority(candidate) {
 
 // Bagi kandidat per artis, lalu ambil bergiliran supaya tiap gelombang
 // tidak dipenuhi satu artis atau satu album.
-function arrangeWaves(candidates, waveSize) {
+export function arrangeWaves(candidates, waveSize) {
   const groups = new Map();
   for (const candidate of candidates) {
     const key = candidate.artistId ? String(candidate.artistId) : `unknown:${candidate.id}`;
@@ -490,12 +490,26 @@ function sanitizeLikes(input) {
     .filter((like) => like.id);
 }
 
+function sanitizeHiddenArtists(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const value of input.slice(0, 50)) {
+    const id = toNumber(value?.artistId ?? value);
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 export async function getSeed(seedId) {
   const { seed } = await loadSeed(seedId);
   return seed;
 }
 
-export async function getLab(seedId, likes = [], wave = 0) {
+export async function getLab(seedId, likes = [], wave = 0, options = {}) {
   const base = await getBaseLab(seedId);
   const waveCount = Math.max(1, base.waves.length);
   const requested = Number.isFinite(Number(wave)) ? Math.floor(Number(wave)) : 0;
@@ -504,24 +518,37 @@ export async function getLab(seedId, likes = [], wave = 0) {
   const candidates = await detailCandidates(rawWave);
   const neighborsByArtist = await loadNeighbors(candidates, base.seed);
   const cleanLikes = sanitizeLikes(likes);
-  const seedNeighbors = new Set(base.seed.related.map((artist) => artist.id));
-  const methods = buildMethods(base.seed, candidates, {
-    seedRelatedIds: seedNeighbors,
-    seedNeighbors,
+  const cleanDislikes = sanitizeLikes(options.dislikes || []);
+  const hiddenArtistIds = sanitizeHiddenArtists(options.hiddenArtistIds || []);
+  const focusId = toNumber(options.focusId);
+  const focusTrack = focusId
+    ? candidates.find((candidate) => Number(candidate.id) === focusId) || null
+    : null;
+  const context = {
+    seedRelatedIds: new Set(base.seed.related.map((artist) => artist.id)),
+    seedNeighbors: new Set(base.seed.related.map((artist) => artist.id)),
     neighborsByArtist,
     seedFans: base.seed.artistFans,
     likes: cleanLikes,
-  });
+    dislikes: cleanDislikes,
+    hiddenArtistIds,
+  };
+  const methods = buildMethods(base.seed, candidates, context);
+  const focus = focusTrack ? buildFocus(focusTrack, candidates, context) : null;
   return {
     seed: base.seed,
     candidates,
     methods,
+    focus,
     meta: {
       ...base.meta,
       wave: safeWave,
       waveCount,
       candidateCount: candidates.length,
       likesUsed: cleanLikes.length,
+      dislikesUsed: cleanDislikes.length,
+      hiddenArtistsUsed: hiddenArtistIds.length,
+      focusUsed: Boolean(focus),
     },
   };
 }

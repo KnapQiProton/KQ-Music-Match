@@ -6,7 +6,10 @@
   "description": "Lab kemiripan musik dengan tujuh metode rekomendasi yang bisa dibandingkan dan dicampur.",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test test/auth.test.js test/methods.test.js",
+    "sync:client": "node scripts/sync-client-copies.mjs",
+    "check:client": "node scripts/sync-client-copies.mjs --check"
   },
   "dependencies": {
     "express": "^5.1.0",

@@ -21,6 +21,61 @@ function isLiked(likes, id) {
   return likes.some((like) => String(like.id) === String(id));
 }
 
+const PART_LABELS = {
+  tempo: ["Tempo", "Tempo"],
+  loudness: ["Kekerasan sinyal", "Loudness"],
+  year: ["Tahun", "Year"],
+  popularity: ["Popularitas", "Popularity"],
+  duration: ["Durasi", "Duration"],
+  genre: ["Genre", "Genre"],
+  graph: ["Graph", "Graph"],
+  collaborator: ["Kolaborator", "Collaborator"],
+  sameArtist: ["Artis sama", "Same artist"],
+  audience: ["Skala audiens", "Audience size"],
+  upNext: ["Up-Next YouTube", "YouTube Up-Next"],
+  jaccard: ["Irisan Jaccard", "Jaccard overlap"],
+  directNeighbor: ["Tetangga langsung", "Direct neighbor"],
+  label: ["Label sama", "Same label"],
+  topPosition: ["Posisi teratas", "Top position"],
+  recency: ["Kebaruan", "Recency"],
+  viral: ["Sedang viral", "Going viral"],
+  distance: ["Jarak dari seed", "Distance from seed"],
+  adjacency: ["Genre bersebelahan", "Adjacent genre"],
+  quality: ["Kualitas (rank)", "Quality (rank)"],
+  deepCut: ["Deep cut", "Deep cut"],
+  tasteFit: ["Kedekatan fitur", "Feature fit"],
+  genreFit: ["Kecocokan genre", "Genre fit"],
+  likedArtist: ["Artis yang disimpan", "Saved artist"],
+  awayFromDislikes: ["Jauh dari yang ditolak", "Away from dislikes"],
+};
+
+function partsHtml(result, state) {
+  const parts = (result.parts || []).filter((part) => Number.isFinite(part.value));
+  if (!parts.length) return "";
+  const lang = state.lang || "en";
+  const open = state.openParts?.has(String(result.trackId));
+  const rows = parts
+    .map((part) => {
+      const label = PART_LABELS[part.key]?.[lang === "id" ? 0 : 1] || part.key;
+      return `
+        <div class="score-part">
+          <span class="score-part-label">${esc(label)}</span>
+          <span class="score-part-bar"><span style="--score: ${part.value}%"></span></span>
+          <span class="score-part-value">${part.value}</span>
+        </div>`;
+    })
+    .join("");
+  return `
+    <div class="result-parts" ${open ? "" : "hidden"} data-parts-for="${esc(result.trackId)}">
+      <p class="result-parts-title">${lang === "id" ? "Rincian skor" : "Score breakdown"}</p>
+      ${rows}
+    </div>`;
+}
+
+function focusActive(state) {
+  return Boolean(state.focusId && state.lab?.focus?.results?.length);
+}
+
 function subLine(track) {
   return [track.artist, track.album, track.year].filter(Boolean).join(" · ");
 }
@@ -104,8 +159,10 @@ function methodIntro(method, state) {
       <div class="method-intro-meta">
         <span>${t("results_count", lang, { count: method.results.length })}</span>
         <span>${t("candidates_count", lang, { count: state.lab.candidates.length })}</span>
+        ${state.lab.meta?.poolCount ? `<span>${lang === "id" ? `Pool ${state.lab.meta.poolCount} lagu` : `Pool of ${state.lab.meta.poolCount} tracks`}</span>` : ""}
         <span>${t("wave_status", lang, { wave: state.wave + 1, total: state.waveCount })}</span>
         <span>${t("likes_saved", lang, { count: state.likes.length })}</span>
+        ${(state.dislikes || []).length ? `<span>${lang === "id" ? `${state.dislikes.length} ditandai kurang cocok` : `${state.dislikes.length} marked not for me`}</span>` : ""}
       </div>
       <p class="method-note">
         ${t("blind_to", lang)}${esc(blind)}${method.note ? `<br />${esc(translateReason(method.note, lang))}` : ""}
@@ -177,6 +234,15 @@ function resultRow({ track, result, index, state, queue, sharedCount }) {
     : t("like_save", lang, { title: track.title });
   const seedLabel = t("seed_make", lang, { title: track.title });
   const deezerLabel = `${t("open_deezer", lang)}: ${track.title}`;
+  const disliked = (state.dislikes || []).some((item) => String(item.id) === String(track.id));
+  const isFocus = String(state.focusId || "") === String(track.id);
+  const partsOpen = state.openParts?.has(String(track.id));
+  const dislikeLabel = lang === "id"
+    ? disliked ? `Batal tandai ${track.title} kurang cocok` : `Tandai ${track.title} kurang cocok`
+    : disliked ? `Undo not-for-me for ${track.title}` : `Mark ${track.title} as not for me`;
+  const focusLabel = lang === "id"
+    ? isFocus ? `Hapus fokus ${track.title}` : `Lebih seperti ${track.title}`
+    : isFocus ? `Clear focus ${track.title}` : `More like ${track.title}`;
 
   return `
     <li class="result-row" data-track-id="${esc(track.id)}">
@@ -205,6 +271,23 @@ function resultRow({ track, result, index, state, queue, sharedCount }) {
         <p class="result-sub">${esc(subLine(track))}</p>
         <p class="result-reason">${esc(reasonText)} ${flag}</p>
         ${noteText ? `<p class="result-note">${esc(noteText)}</p>` : ""}
+        <div class="result-tools">
+          <button
+            type="button"
+            class="tool-button"
+            data-action="toggle-parts"
+            data-track-id="${esc(track.id)}"
+            aria-expanded="${partsOpen}"
+          >${lang === "id" ? "Rincian skor" : "Score breakdown"}</button>
+          <button
+            type="button"
+            class="tool-button"
+            data-action="hide-artist"
+            data-artist-id="${esc(track.artistId || "")}"
+            data-artist="${esc(track.artist)}"
+          >${lang === "id" ? `Sembunyikan ${esc(track.artist)}` : `Hide ${esc(track.artist)}`}</button>
+        </div>
+        ${partsHtml(result, state)}
       </div>
       <div class="result-side">
         <div class="score-block">
@@ -221,6 +304,24 @@ function resultRow({ track, result, index, state, queue, sharedCount }) {
             aria-pressed="${liked}"
             aria-label="${esc(likeLabel)}"
           >${icon("heart")}</button>
+          <button
+            type="button"
+            class="icon-button ${disliked ? "is-disliked" : ""}"
+            data-action="dislike-track"
+            data-track-id="${esc(track.id)}"
+            aria-pressed="${disliked}"
+            aria-label="${esc(dislikeLabel)}"
+            title="${esc(dislikeLabel)}"
+          >${icon("close")}</button>
+          <button
+            type="button"
+            class="icon-button ${isFocus ? "is-focus" : ""}"
+            data-action="focus-track"
+            data-track-id="${esc(track.id)}"
+            aria-pressed="${isFocus}"
+            aria-label="${esc(focusLabel)}"
+            title="${esc(focusLabel)}"
+          >${icon("target")}</button>
           <button
             type="button"
             class="icon-button"
@@ -250,19 +351,33 @@ export function renderReco(state) {
     if (other.id === method.id) continue;
     for (const id of topSet(other)) counts.set(id, (counts.get(id) || 0) + 1);
   }
-  const rows = method.results
+  const focusing = focusActive(state);
+  const sourceResults = focusing ? state.lab.focus.results : method.results;
+  const rows = sourceResults
     .map((result, index) => {
       const track = map.get(String(result.trackId));
       return track ? { track, result, index } : null;
     })
     .filter(Boolean);
+  const focusBanner = focusing
+    ? `
+      <div class="focus-banner">
+        <p>
+          ${lang === "id"
+            ? `Diurutkan ulang mengikuti <strong>${esc(state.lab.focus.title)}</strong> oleh ${esc(state.lab.focus.artist)}. Seed tetap ${esc(state.lab.seed.title)}.`
+            : `Re-ranked around <strong>${esc(state.lab.focus.title)}</strong> by ${esc(state.lab.focus.artist)}. Seed stays ${esc(state.lab.seed.title)}.`}
+        </p>
+        <button type="button" class="text-button" data-action="clear-focus">${lang === "id" ? "Hapus fokus" : "Clear focus"}</button>
+      </div>`
+    : "";
 
   return `
     ${methodTabs(state)}
     <div id="method-panel" role="tabpanel" aria-labelledby="method-tab-${esc(method.id)}">
       ${methodIntro(method, state)}
+      ${focusBanner}
       ${
-        !method.available
+        !focusing && !method.available
           ? lockedCard(method, state)
           : rows.length === 0
             ? `
@@ -425,6 +540,14 @@ function blendRow({ entry, index, state, activeCount }) {
     : t("like_save", lang, { title: entry.track.title });
   const seedLabel = t("seed_make", lang, { title: entry.track.title });
   const deezerLabel = `${t("open_deezer", lang)}: ${entry.track.title}`;
+  const disliked = (state.dislikes || []).some((item) => String(item.id) === String(entry.track.id));
+  const isFocus = String(state.focusId || "") === String(entry.track.id);
+  const dislikeLabel = lang === "id"
+    ? disliked ? `Batal tandai ${entry.track.title} kurang cocok` : `Tandai ${entry.track.title} kurang cocok`
+    : disliked ? `Undo not-for-me for ${entry.track.title}` : `Mark ${entry.track.title} as not for me`;
+  const focusLabel = lang === "id"
+    ? isFocus ? `Hapus fokus ${entry.track.title}` : `Lebih seperti ${entry.track.title}`
+    : isFocus ? `Clear focus ${entry.track.title}` : `More like ${entry.track.title}`;
 
   return `
     <li class="blend-row" data-track-id="${esc(entry.track.id)}">
@@ -459,6 +582,24 @@ function blendRow({ entry, index, state, activeCount }) {
             aria-pressed="${liked}"
             aria-label="${esc(likeLabel)}"
           >${icon("heart")}</button>
+          <button
+            type="button"
+            class="icon-button ${disliked ? "is-disliked" : ""}"
+            data-action="dislike-track"
+            data-track-id="${esc(entry.track.id)}"
+            aria-pressed="${disliked}"
+            aria-label="${esc(dislikeLabel)}"
+            title="${esc(dislikeLabel)}"
+          >${icon("close")}</button>
+          <button
+            type="button"
+            class="icon-button ${isFocus ? "is-focus" : ""}"
+            data-action="focus-track"
+            data-track-id="${esc(entry.track.id)}"
+            aria-pressed="${isFocus}"
+            aria-label="${esc(focusLabel)}"
+            title="${esc(focusLabel)}"
+          >${icon("target")}</button>
           <button
             type="button"
             class="icon-button"
@@ -772,8 +913,13 @@ export function compareTracks(state, methodId) {
 }
 
 export function recoTracks(state) {
-  const method = state.lab?.methods.find((item) => item.id === state.method);
   const map = trackMap(state.lab);
+  if (focusActive(state)) {
+    return (state.lab.focus.results || [])
+      .map((result) => map.get(String(result.trackId)))
+      .filter(Boolean);
+  }
+  const method = state.lab?.methods.find((item) => item.id === state.method);
   return (method?.results || [])
     .map((result) => map.get(String(result.trackId)))
     .filter(Boolean);

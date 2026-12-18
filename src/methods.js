@@ -172,13 +172,30 @@ function sortResults(results) {
   return picked.slice(0, 12);
 }
 
-function baseResult(candidate, score, reason, note = null) {
+function featureSim(seed, candidate, key) {
+  const left = seed?.features?.[key];
+  const right = candidate?.features?.[key];
+  if (left == null || right == null) return null;
+  return clamp01(1 - Math.abs(left - right));
+}
+
+function makeParts(entries) {
+  return entries
+    .filter((entry) => entry && Number.isFinite(entry.value))
+    .map((entry) => ({
+      key: entry.key,
+      value: Math.max(0, Math.min(100, Math.round(clamp01(entry.value) * 100))),
+    }));
+}
+
+function baseResult(candidate, score, reason, note = null, parts = null) {
   return {
     trackId: candidate.id,
     artistId: candidate.artistId,
     score: Math.max(0, Math.min(100, Math.round(score * 100))),
     reason,
     note,
+    parts: parts || [],
     rankValue: candidate.rank || 0,
   };
 }
@@ -203,6 +220,7 @@ function scoreSonic(seed, candidates) {
     const directBpmGap =
       seed.bpm && candidate.bpm ? Math.abs(seed.bpm - candidate.bpm) : null;
     const octaveBpmGap = bpmGap(seed.bpm, candidate.bpm);
+    const tempoSim = octaveBpmGap == null ? null : clamp01(1 - octaveBpmGap / 55);
     const gainGap =
       Number.isFinite(seed.gain) && Number.isFinite(candidate.gain)
         ? Math.abs(seed.gain - candidate.gain)
@@ -230,14 +248,22 @@ function scoreSonic(seed, candidates) {
       seed.bpm == null || candidate.bpm == null
         ? "Sebagian data BPM tidak tersedia, skor diturunkan dari fitur lain."
         : null;
-    results.push(baseResult(candidate, score, reason, note));
+    const parts = makeParts([
+      { key: "tempo", value: tempoSim },
+      { key: "loudness", value: featureSim(seed, candidate, "loud") },
+      { key: "year", value: featureSim(seed, candidate, "year") },
+      { key: "popularity", value: featureSim(seed, candidate, "pop") },
+      { key: "duration", value: featureSim(seed, candidate, "dur") },
+      { key: "genre", value: genreScore },
+    ]);
+    results.push(baseResult(candidate, score, reason, note, parts));
   }
   return sortResults(results);
 }
 
 function scoreGraph(seed, candidates, context) {
   const results = [];
-  const relatedIds = context.seedRelatedIds;
+  const relatedIds = context.seedRelatedIds || new Set();
   for (const candidate of candidates) {
     const sameArtist = candidate.artistId === seed.artistId;
     const affinity = sameArtist
@@ -275,7 +301,14 @@ function scoreGraph(seed, candidates, context) {
     } else {
       reason = `Audiens ${candidate.artist} punya skala yang mirip dengan ${seed.artist}.`;
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "graph", value: affinity },
+      { key: "collaborator", value: collab },
+      { key: "sameArtist", value: sameArtist ? 1 : 0 },
+      { key: "audience", value: fans },
+      { key: "upNext", value: candidate.ytUpNextRank ? ytAffinity : null },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
@@ -286,7 +319,7 @@ function scoreColisten(seed, candidates, context) {
   const results = [];
   for (const candidate of candidates) {
     if (candidate.artistId === seed.artistId) continue;
-    const neighbors = context.neighborsByArtist.get(candidate.artistId);
+    const neighbors = context.neighborsByArtist?.get(candidate.artistId);
     if (!neighbors) continue;
     let intersection = 0;
     for (const id of neighbors) if (seedNeighbors.has(id)) intersection += 1;
@@ -303,7 +336,12 @@ function scoreColisten(seed, candidates, context) {
     } else {
       reason = "Irisan audiensnya tipis. Metode ini belum menemukan banyak kesamaan.";
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "jaccard", value: overlap },
+      { key: "directNeighbor", value: direct },
+      { key: "audience", value: fans },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
@@ -331,7 +369,12 @@ function scoreEra(seed, candidates) {
     } else {
       reason = "Tahun rilis tidak lengkap, skor diturunkan dari genre dan label.";
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "year", value: yearSim },
+      { key: "label", value: labelSame ? 1 : 0 },
+      { key: "genre", value: genre },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
@@ -359,7 +402,13 @@ function scoreMomentum(seed, candidates) {
     } else {
       reason = "Data popularitas terbatas, skor diturunkan dari kebaruan rilis.";
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "popularity", value: popularity },
+      { key: "topPosition", value: topPosition },
+      { key: "recency", value: recency },
+      { key: "viral", value: candidate.isViral ? 1 : null },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
@@ -388,7 +437,13 @@ function scoreWild(seed, candidates) {
     } else {
       reason = "Sedikit keluar dari lingkaran dekat, dengan genre yang masih bisa nyambung.";
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "distance", value: distance },
+      { key: "adjacency", value: adjacency },
+      { key: "quality", value: quality },
+      { key: "deepCut", value: deepCut },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
@@ -435,6 +490,18 @@ function scoreTaste(seed, candidates, context) {
   const topGenre = [...genreCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
   const likedArtistIds = new Set(likes.map((like) => Number(like.artistId)).filter(Boolean));
   const weights = { tempo: 0.32, loud: 0.2, year: 0.18, pop: 0.16, dur: 0.14 };
+  const dislikes = context.dislikes || [];
+  const dislikedArtistIds = new Set(dislikes.map((item) => Number(item.artistId)).filter(Boolean));
+  let dislikeCentroid = null;
+  if (dislikes.length) {
+    dislikeCentroid = {};
+    for (const key of keys) {
+      const values = dislikes.map((item) => item.features?.[key]).filter((value) => value != null);
+      dislikeCentroid[key] = values.length
+        ? values.reduce((sum, value) => sum + value, 0) / values.length
+        : null;
+    }
+  }
   const results = [];
   for (const candidate of candidates) {
     const numeric = weightedSimilarity(centroid, candidate.features, weights);
@@ -451,7 +518,12 @@ function scoreTaste(seed, candidates, context) {
           ? numeric
           : numeric * 0.7 + genreFit * 0.3;
     const artistAffinity = likedArtistIds.has(candidate.artistId) ? 1 : 0;
-    const score = fit * 0.8 + artistAffinity * 0.2;
+    let score = fit * 0.8 + artistAffinity * 0.2;
+    const dislikeFit = dislikeCentroid
+      ? weightedSimilarity(dislikeCentroid, candidate.features, weights)
+      : null;
+    if (dislikeFit != null) score *= 1 - 0.3 * clamp01(dislikeFit);
+    if (!artistAffinity && dislikedArtistIds.has(candidate.artistId)) score *= 0.85;
     let reason;
     if (artistAffinity) {
       reason = `Artis yang sudah kamu simpan, ditambah kedekatan fitur dengan ${likes.length} lagu lain.`;
@@ -460,14 +532,83 @@ function scoreTaste(seed, candidates, context) {
     } else {
       reason = `Dekat dengan rata-rata ${likes.length} lagu yang kamu simpan.`;
     }
-    results.push(baseResult(candidate, score, reason));
+    const parts = makeParts([
+      { key: "tasteFit", value: numeric },
+      { key: "genreFit", value: genreFit },
+      { key: "likedArtist", value: artistAffinity },
+      { key: "awayFromDislikes", value: dislikeFit == null ? null : 1 - clamp01(dislikeFit) },
+    ]);
+    results.push(baseResult(candidate, score, reason, null, parts));
   }
   return sortResults(results);
 }
 
-export function buildMethods(seed, candidates, context) {
+function dislikedIdsOf(context) {
+  return new Set((context.dislikes || []).map((item) => Number(item?.id)).filter(Boolean));
+}
+
+function hiddenArtistsOf(context) {
+  return new Set((context.hiddenArtistIds || []).map((id) => Number(id)).filter(Boolean));
+}
+
+function visibleCandidates(candidates, context) {
+  const dislikedIds = dislikedIdsOf(context);
+  const hiddenArtists = hiddenArtistsOf(context);
+  if (!dislikedIds.size && !hiddenArtists.size) return candidates;
+  return candidates.filter(
+    (candidate) =>
+      !dislikedIds.has(Number(candidate.id)) && !hiddenArtists.has(Number(candidate.artistId)),
+  );
+}
+
+// Ranking "lebih seperti ini": kandidat di gelombang yang sama diurutkan
+// ulang menurut kemiripannya ke satu lagu fokus, tanpa mengganti seed.
+export function buildFocus(focusTrack, candidates, context = {}) {
+  if (!focusTrack) return null;
+  const visible = visibleCandidates(candidates, context).filter(
+    (candidate) => Number(candidate.id) !== Number(focusTrack.id),
+  );
+  const results = [];
+  for (const candidate of visible) {
+    const numeric = sonicNumeric(focusTrack, candidate);
+    const exact = jaccard(focusTrack.genres, candidate.genres);
+    const adjacent = genreSimilarity(focusTrack.genres, candidate.genres);
+    const genreScore =
+      exact == null && adjacent == null
+        ? null
+        : (exact ?? 0.35) * 0.55 + (adjacent ?? 0.45) * 0.45;
+    const sameArtist = candidate.artistId === focusTrack.artistId;
+    const affinity = sameArtist
+      ? 1
+      : candidate.relatedRank
+        ? Math.max(0.3, 1 - (candidate.relatedRank - 1) * 0.09)
+        : 0.15;
+    const parts = makeParts([
+      { key: "tasteFit", value: numeric },
+      { key: "genreFit", value: genreScore },
+      { key: "sameArtist", value: sameArtist ? 1 : 0 },
+      { key: "graph", value: affinity },
+    ]);
+    let score = (numeric == null ? 0.5 : numeric) * 0.55;
+    score += (genreScore ?? 0.45) * 0.25 + affinity * 0.2;
+    const reason = sameArtist
+      ? `Artis yang sama dengan fokus, dan fiturnya dekat.`
+      : `Paling mirip dengan lagu fokus "${focusTrack.title}" oleh ${focusTrack.artist}.`;
+    results.push(baseResult(candidate, score, reason, null, parts));
+  }
+  return {
+    trackId: focusTrack.id,
+    title: focusTrack.title,
+    artist: focusTrack.artist,
+    results: sortResults(results),
+  };
+}
+
+export function buildMethods(seed, candidates, context = {}) {
   const likes = context.likes || [];
-  const hasNeighbors = context.seedNeighbors.size > 0;
+  const seedNeighbors = context.seedNeighbors || new Set();
+  const visible = visibleCandidates(candidates, context);
+  const hasNeighbors = seedNeighbors.size > 0;
   const available = {
     sonic: true,
     graph: true,
@@ -478,13 +619,13 @@ export function buildMethods(seed, candidates, context) {
     taste: likes.length >= 2,
   };
   const scorers = {
-    sonic: () => scoreSonic(seed, candidates),
-    graph: () => scoreGraph(seed, candidates, context),
-    colisten: () => scoreColisten(seed, candidates, context),
-    era: () => scoreEra(seed, candidates),
-    momentum: () => scoreMomentum(seed, candidates),
-    wild: () => scoreWild(seed, candidates),
-    taste: () => scoreTaste(seed, candidates, context),
+    sonic: () => scoreSonic(seed, visible),
+    graph: () => scoreGraph(seed, visible, context),
+    colisten: () => scoreColisten(seed, visible, context),
+    era: () => scoreEra(seed, visible),
+    momentum: () => scoreMomentum(seed, visible),
+    wild: () => scoreWild(seed, visible),
+    taste: () => scoreTaste(seed, visible, context),
   };
   return METHOD_META.map((meta) => {
     const isAvailable = available[meta.id];

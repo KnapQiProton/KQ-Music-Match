@@ -43,7 +43,7 @@ export function renderHeroCard(track, lang = "en") {
         <circle cx="50" cy="50" r="32" fill="none" stroke="currentColor" stroke-width="0.7"></circle>
         <circle cx="50" cy="50" r="22" fill="none" stroke="currentColor" stroke-width="0.7"></circle>
       </svg>
-      <img src="${esc(coverSrc(track))}" alt="" width="360" height="360" />
+      <img src="${esc(coverSrc(track))}" alt="" width="360" height="360" fetchpriority="high" />
     </div>
     <div class="hero-card-body">
       <div class="hero-card-label">
@@ -420,7 +420,7 @@ function collectionItem(track, { queue, removeAction, removeLabel, seedAction, s
   `;
 }
 
-export function renderCollection({ likes, history, lab, lang = "en" }) {
+export function renderCollection({ likes, dislikes = [], hiddenArtists = [], history, lab, lang = "en" }) {
   const genres = topGenres(likes, 3);
   const tasteUnlocked = likes.length >= 2;
   const remaining = Math.max(0, 2 - likes.length);
@@ -482,6 +482,66 @@ export function renderCollection({ likes, history, lab, lang = "en" }) {
           : `
             <p class="collection-empty">
               ${t("collection_empty_history", lang)}
+            </p>
+          `
+      }
+    </section>
+
+    <section class="collection-section">
+      <h3>${lang === "id" ? "Kurang cocok" : "Not for me"} (${dislikes.length})</h3>
+      ${
+        dislikes.length
+          ? `
+            <ul class="collection-list">
+              ${dislikes
+                .map((track) =>
+                  collectionItem(track, {
+                    removeAction: "remove-dislike",
+                    removeLabel: lang === "id" ? `Batal tandai ${track.title} kurang cocok` : `Undo not-for-me for ${track.title}`,
+                    lang,
+                  }),
+                )
+                .join("")}
+            </ul>
+          `
+          : `
+            <p class="collection-empty">
+              ${lang === "id" ? "Belum ada lagu yang ditandai kurang cocok." : "No tracks marked not for me yet."}
+            </p>
+          `
+      }
+    </section>
+
+    <section class="collection-section">
+      <h3>${lang === "id" ? "Artis tersembunyi" : "Hidden artists"} (${hiddenArtists.length})</h3>
+      ${
+        hiddenArtists.length
+          ? `
+            <ul class="collection-list">
+              ${hiddenArtists
+                .map(
+                  (item) => `
+                    <li class="collection-item" data-artist-id="${esc(item.artistId)}">
+                      <div class="collection-item-body">
+                        <p class="collection-item-title">${esc(item.artist || item.artistId)}</p>
+                      </div>
+                      <div class="collection-item-actions">
+                        <button
+                          type="button"
+                          class="icon-button"
+                          data-action="remove-hidden-artist"
+                          data-track-id="${esc(item.artistId)}"
+                          aria-label="${lang === "id" ? `Tampilkan lagi ${esc(item.artist || item.artistId)}` : `Show ${esc(item.artist || item.artistId)} again`}"
+                        >${icon("close")}</button>
+                      </div>
+                    </li>`,
+                )
+                .join("")}
+            </ul>
+          `
+          : `
+            <p class="collection-empty">
+              ${lang === "id" ? "Belum ada artis yang disembunyikan." : "No hidden artists yet."}
             </p>
           `
       }

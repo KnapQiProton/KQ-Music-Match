@@ -5,7 +5,7 @@ export const DICT = {
   en: {
     // Header & Brand
     app_eyebrow: "Music similarity lab",
-    app_title_html: "Every platform's taste can be <em>dissected</em>.",
+    app_title_html: "Seven ways to read <em>one song's</em> similarity.",
     app_lede:
       "Enter a song. KQ Music Match analyzes it through seven distinct methods, from sonic profiling to collaboration graphs. Compare outputs, blend weights, and see where algorithms agree or clash.",
     theme_dark: "Dark mode",
@@ -64,7 +64,7 @@ export const DICT = {
         name: "Audience Overlap",
         short: "Fans also like overlap (Jaccard)",
         reads: "Fans also like overlap.",
-        desc: "Calculates the Jaccard overlap between related artist lists. Shared neighbors strongly indicate overlapping audiences—the leanest collaborative filtering proxy.",
+        desc: "Calculates the Jaccard overlap between related artist lists. Shared neighbors strongly indicate overlapping audiences. It is the leanest collaborative filtering proxy.",
         blind: "Acoustic similarity, and artists lacking related artist listings.",
         formula: "0.75 x neighbor overlap (Jaccard) + 0.15 x direct neighbor + 0.10 x audience",
       },
@@ -216,7 +216,7 @@ export const DICT = {
     player_prev: "Previous preview",
     player_next: "Next preview",
     player_close: "Close player",
-    player_progress: "Preview timeline",
+    player_progress: "Preview position",
     player_volume: "Volume",
     player_mute: "Mute",
     player_unmute: "Unmute",
@@ -260,7 +260,7 @@ export const DICT = {
     err_email_format: "Please enter a valid email address (e.g. name@domain.com).",
     err_email_taken: "An account with this email address already exists.",
     err_pass_required: "Password is required.",
-    err_pass_length: "Password must be at least 4 characters long.",
+    err_pass_length: "Password must be at least 8 characters long.",
     err_ident_required: "Please enter your username or email.",
     err_login_invalid: "Invalid username/email or password.",
     err_general: "Something went wrong. Please check your information and try again.",
@@ -269,7 +269,7 @@ export const DICT = {
   id: {
     // Header & Brand
     app_eyebrow: "Lab kemiripan musik",
-    app_title_html: "Selera tiap platform bisa <em>dibedah</em>.",
+    app_title_html: "Tujuh cara membaca <em>kemiripan</em> satu lagu.",
     app_lede:
       "Masukkan satu lagu. KQ Music Match membacanya lewat tujuh metode, dari profil sonik sampai graph kolaborasi. Bandingkan hasilnya, campur bobotnya, dan lihat di mana algoritma itu sepakat atau bertengkar.",
     theme_dark: "Mode gelap",
@@ -328,7 +328,7 @@ export const DICT = {
         name: "Penonton Sama",
         short: "Irisan fans also like (Jaccard)",
         reads: "Irisan fans also like.",
-        desc: "Menghitung irisan daftar artis terkait dengan Jaccard. Banyak tetangga sama menandakan audiens beririsan—sinyal collaborative filtering paling ramping.",
+        desc: "Menghitung irisan daftar artis terkait dengan Jaccard. Banyak tetangga sama menandakan audiens beririsan. Ini sinyal collaborative filtering paling ramping.",
         blind: "Kedekatan bunyi, dan artis yang belum punya daftar terkait.",
         formula: "0.75 x irisan tetangga (Jaccard) + 0.15 x tetangga langsung + 0.10 x audiens",
       },
@@ -524,7 +524,7 @@ export const DICT = {
     err_email_format: "Masukkan format email yang valid (contoh: nama@domain.com).",
     err_email_taken: "Akun dengan alamat email ini sudah terdaftar.",
     err_pass_required: "Kata sandi wajib diisi.",
-    err_pass_length: "Kata sandi minimal 4 karakter.",
+    err_pass_length: "Kata sandi minimal 8 karakter.",
     err_ident_required: "Masukkan username atau email Anda.",
     err_login_invalid: "Username/email atau kata sandi salah.",
     err_general: "Terjadi kesalahan. Silakan periksa kembali data Anda.",

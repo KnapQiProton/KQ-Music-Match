@@ -11,12 +11,16 @@ import {
   getPresets,
   getSeed,
   likeFromTrack,
+  loadDislikes,
+  loadHiddenArtists,
   loadHistory,
   loadLang,
   loadLikes,
   loadMethod,
   loadTheme,
   loadWeights,
+  saveDislikes,
+  saveHiddenArtists,
   saveHistory,
   saveLang,
   saveLikes,
@@ -28,7 +32,7 @@ import {
   translateReason,
   DICT,
 } from "./js/state.js";
-import { fetchMe, login as authLogin, register as authRegister, logout as authLogout, syncUserData, getUser } from "./js/auth.js";
+import { fetchMe, login as authLogin, register as authRegister, logout as authLogout, syncUserData, getUser, MIN_PASSWORD_LENGTH } from "./js/auth.js";
 import {
   renderCollection,
   renderHeroCard,
@@ -137,6 +141,11 @@ const state = {
   compare: [],
   weights: loadWeights(),
   likes: loadLikes(),
+  dislikes: loadDislikes(),
+  hiddenArtists: loadHiddenArtists(),
+  focusId: null,
+  openParts: new Set(),
+  prefetch: { key: null, promise: null, timer: 0 },
   history: loadHistory(),
   presets: getPresets(loadLang()),
   methodInfo: getMethodInfo(loadLang()),
@@ -221,8 +230,8 @@ function applyLang(lang) {
   saveLang(next);
   document.documentElement.lang = next;
   document.title = next === "id"
-    ? "KQ Music Match — Lab kemiripan musik dengan tujuh metode rekomendasi"
-    : "KQ Music Match — Music similarity lab with seven recommendation methods";
+    ? "KQ Music Match: Lab kemiripan musik dengan tujuh metode rekomendasi"
+    : "KQ Music Match: Music similarity lab with seven recommendation methods";
 
   state.presets = getPresets(next);
   state.methodInfo = getMethodInfo(next);
@@ -249,7 +258,7 @@ function applyLang(lang) {
   if (navCollection) navCollection.textContent = t("footer_nav_collection", next);
   if (dom.langLabel) dom.langLabel.textContent = next.toUpperCase();
   if (dom.langToggle) {
-    dom.langToggle.setAttribute("aria-label", t("lang_toggle_label", next));
+    dom.langToggle.setAttribute("aria-label", `${next.toUpperCase()}: ${t("lang_toggle_label", next)}`);
     dom.langToggle.title = t("lang_toggle_label", next);
   }
 
@@ -392,6 +401,8 @@ function applyLang(lang) {
   if (regDisplayLabel) regDisplayLabel.textContent = t("label_display", next);
   const regPassLabel = document.getElementById("reg-pass-label");
   if (regPassLabel) regPassLabel.textContent = t("label_pass", next);
+  const regPassHint = document.getElementById("reg-pass-hint");
+  if (regPassHint) regPassHint.textContent = next === "id" ? "Gunakan minimal 8 karakter." : "Use at least 8 characters.";
   const regSubmitText = document.getElementById("reg-submit-text");
   if (regSubmitText) regSubmitText.textContent = t("register_tab", next);
   const regHasAccount = document.getElementById("reg-has-account");
@@ -412,8 +423,12 @@ function applyLang(lang) {
     dom.regDisplayInput.placeholder = next === "id" ? "cth. Alice" : "e.g. Alice";
   }
   if (dom.regPasswordInput) {
-    dom.regPasswordInput.placeholder = next === "id" ? "Minimal 6 karakter" : "At least 6 characters";
+    dom.regPasswordInput.placeholder = next === "id" ? "Minimal 8 karakter" : "At least 8 characters";
   }
+  const searchLabel = document.getElementById("search-label");
+  if (searchLabel) searchLabel.textContent = next === "id" ? "Cari lagu atau artis" : "Search songs or artists";
+  const playerProgressLabel = document.getElementById("player-progress-label");
+  if (playerProgressLabel) playerProgressLabel.textContent = next === "id" ? "Posisi preview" : "Preview position";
 
   const userSyncBtnLabel = document.getElementById("user-sync-btn-label");
   if (userSyncBtnLabel) userSyncBtnLabel.textContent = t("nav_sync_library", next);
@@ -468,7 +483,10 @@ function updateUserUI(user = state.user) {
     if (dom.userEmail) dom.userEmail.textContent = user.email || "";
     if (dom.navAuthBtn) {
       dom.navAuthBtn.dataset.action = "toggle-user-menu";
-      dom.navAuthBtn.setAttribute("aria-label", `${t("nav_account", state.lang)}: ${name}`);
+      // Nama aksesibel diambil dari isi tombol (inisial avatar + nama tampil)
+      // supaya teks terlihat selalu tercakup. Judul membawa konteks akun.
+      dom.navAuthBtn.removeAttribute("aria-label");
+      dom.navAuthBtn.title = `${name}: ${t("nav_account", state.lang)}`;
     }
   } else {
     if (dom.navAuthLabel) dom.navAuthLabel.textContent = t("nav_sign_in", state.lang);
@@ -558,7 +576,7 @@ function validatePassword(val) {
   if (!s) {
     return t("err_pass_required", state.lang);
   }
-  if (s.length < 4) {
+  if (s.length < MIN_PASSWORD_LENGTH) {
     return t("err_pass_length", state.lang);
   }
   return null;
@@ -586,11 +604,13 @@ function switchAuthTab(tab) {
   const isLogin = tab === "login";
   if (dom.authTabLogin) {
     dom.authTabLogin.classList.toggle("is-active", isLogin);
-    dom.authTabLogin.setAttribute("aria-selected", isLogin);
+    dom.authTabLogin.setAttribute("aria-selected", String(isLogin));
+    dom.authTabLogin.tabIndex = isLogin ? 0 : -1;
   }
   if (dom.authTabRegister) {
     dom.authTabRegister.classList.toggle("is-active", !isLogin);
-    dom.authTabRegister.setAttribute("aria-selected", !isLogin);
+    dom.authTabRegister.setAttribute("aria-selected", String(!isLogin));
+    dom.authTabRegister.tabIndex = isLogin ? -1 : 0;
   }
   if (dom.loginForm) dom.loginForm.hidden = !isLogin;
   if (dom.registerForm) dom.registerForm.hidden = isLogin;
@@ -605,6 +625,13 @@ function togglePasswordVisibility(targetId, btn) {
   const isPass = input.type === "password";
   input.type = isPass ? "text" : "password";
   btn.classList.toggle("is-visible", isPass);
+  btn.setAttribute("aria-pressed", String(isPass));
+  btn.setAttribute(
+    "aria-label",
+    isPass
+      ? (state.lang === "id" ? "Sembunyikan kata sandi" : "Hide password")
+      : (state.lang === "id" ? "Tampilkan kata sandi" : "Show password"),
+  );
 }
 
 async function handleLoginSubmit(event) {
@@ -650,10 +677,35 @@ async function handleLoginSubmit(event) {
       state.likes = Array.from(mergedMap.values()).slice(0, 40);
       saveLikes(state.likes);
       updateLikeCounts();
-    } else if (state.likes.length) {
-      // User has local likes, push them to the new account!
-      syncUserData({ likes: state.likes, history: state.history, weights: state.weights });
     }
+    if (result.user?.data?.dislikes?.length) {
+      const mergedMap = new Map((state.dislikes || []).map((t) => [String(t.id), t]));
+      for (const item of result.user.data.dislikes) {
+        if (item && item.id) mergedMap.set(String(item.id), item);
+      }
+      state.dislikes = Array.from(mergedMap.values()).slice(0, 40);
+      saveDislikes(state.dislikes);
+    }
+    if (result.user?.data?.hiddenArtists?.length) {
+      const mergedMap = new Map((state.hiddenArtists || []).map((t) => [String(t.artistId), t]));
+      for (const item of result.user.data.hiddenArtists) {
+        const artistId = Number(item?.artistId ?? item);
+        if (artistId) mergedMap.set(String(artistId), { artistId, artist: String(item?.artist || "") });
+      }
+      state.hiddenArtists = Array.from(mergedMap.values()).slice(0, 50);
+      saveHiddenArtists(state.hiddenArtists);
+    }
+    if (!result.user?.data?.likes?.length && (state.likes.length || state.dislikes.length || state.hiddenArtists.length)) {
+      // Ada data lokal baru, dorong ke akun.
+      syncUserData({
+        likes: state.likes,
+        dislikes: state.dislikes,
+        hiddenArtists: state.hiddenArtists,
+        history: state.history,
+        weights: state.weights,
+      });
+    }
+    if (state.lab) scheduleTasteRefresh();
 
     closeAuthModal();
     showToast(t("login_success", state.lang, { name: result.user.displayName || result.user.username }));
@@ -725,8 +777,14 @@ async function handleRegisterSubmit(event) {
     updateUserUI(result.user);
 
     // Initial sync of current local library into the new account
-    if (state.likes.length || state.history.length) {
-      await syncUserData({ likes: state.likes, history: state.history, weights: state.weights });
+    if (state.likes.length || state.history.length || state.dislikes.length || state.hiddenArtists.length) {
+      await syncUserData({
+        likes: state.likes,
+        dislikes: state.dislikes,
+        hiddenArtists: state.hiddenArtists,
+        history: state.history,
+        weights: state.weights,
+      });
     }
 
     closeAuthModal();
@@ -767,6 +825,8 @@ async function handleSyncNow() {
   try {
     await syncUserData({
       likes: state.likes,
+      dislikes: state.dislikes,
+      hiddenArtists: state.hiddenArtists,
       history: state.history,
       weights: state.weights,
       theme: state.theme,
@@ -812,6 +872,7 @@ function updateUrl() {
   params.set("method", state.method);
   params.set("view", state.view);
   if (state.wave > 0) params.set("wave", String(state.wave));
+  if (state.focusId) params.set("focus", String(state.focusId));
   window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
 }
 
@@ -889,12 +950,15 @@ function renderCurrentView() {
   }
   player.sync();
   updateWaveControls();
+  schedulePrefetch();
 }
 
 function renderCollectionIfOpen({ focusRemove } = {}) {
   if (!dom.collectionDialog.open) return;
   dom.collectionBody.innerHTML = renderCollection({
     likes: state.likes,
+    dislikes: state.dislikes,
+    hiddenArtists: state.hiddenArtists,
     history: state.history,
     lab: state.lab,
     lang: state.lang,
@@ -911,6 +975,8 @@ function renderCollectionIfOpen({ focusRemove } = {}) {
 function openCollection() {
   dom.collectionBody.innerHTML = renderCollection({
     likes: state.likes,
+    dislikes: state.dislikes,
+    hiddenArtists: state.hiddenArtists,
     history: state.history,
     lab: state.lab,
     lang: state.lang,
@@ -923,7 +989,11 @@ function findTrack(id) {
   if (state.seed && String(state.seed.id) === key) return state.seed;
   const candidate = state.lab?.candidates.find((track) => String(track.id) === key);
   if (candidate) return candidate;
-  return state.likes.find((track) => String(track.id) === key) || null;
+  return (
+    state.likes.find((track) => String(track.id) === key) ||
+    (state.dislikes || []).find((track) => String(track.id) === key) ||
+    null
+  );
 }
 
 function addHistory(seed) {
@@ -942,6 +1012,50 @@ function addHistory(seed) {
   renderCollectionIfOpen();
 }
 
+function labOptions() {
+  return {
+    dislikes: state.dislikes,
+    hiddenArtistIds: state.hiddenArtists.map((item) => item.artistId),
+    focusId: state.focusId,
+  };
+}
+
+function labKey(wave) {
+  return JSON.stringify({
+    seedId: state.seedId,
+    wave,
+    likes: state.likes.map((item) => item.id),
+    dislikes: state.dislikes.map((item) => item.id),
+    hiddenArtists: state.hiddenArtists.map((item) => item.artistId),
+    focusId: state.focusId,
+  });
+}
+
+function resetPrefetch() {
+  window.clearTimeout(state.prefetch.timer);
+  state.prefetch = { key: null, promise: null, timer: 0 };
+}
+
+// Ambil gelombang berikutnya di latar belakang supaya tombol gelombang
+// terasa instan. Hanya berjalan saat tab terlihat dan hasil sudah tampil.
+function schedulePrefetch() {
+  if (!state.lab || !state.seedId || state.waveCount <= 1 || state.load.loading) return;
+  if (document.visibilityState === "hidden") return;
+  const nextWave = state.wave + 1 >= state.waveCount ? 0 : state.wave + 1;
+  const key = labKey(nextWave);
+  if (state.prefetch.key === key) return;
+  resetPrefetch();
+  state.prefetch.key = key;
+  state.prefetch.timer = window.setTimeout(() => {
+    if (state.prefetch.key !== key) return;
+    state.prefetch.promise = getLab(state.seedId, state.likes, undefined, nextWave, labOptions())
+      .catch(() => {
+        if (state.prefetch.key === key) resetPrefetch();
+        return null;
+      });
+  }, 700);
+}
+
 function scheduleTasteRefresh() {
   if (!state.lab || !state.seedId) return;
   window.clearTimeout(state.taste.timer);
@@ -956,7 +1070,7 @@ async function refreshTaste() {
   const controller = new AbortController();
   state.taste.controller = controller;
   try {
-    const lab = await getLab(state.seedId, state.likes, controller.signal, requestedWave);
+    const lab = await getLab(state.seedId, state.likes, controller.signal, requestedWave, labOptions());
     if (seq !== state.taste.seq) return;
     if (state.wave !== requestedWave) {
       scheduleTasteRefresh();
@@ -966,6 +1080,7 @@ async function refreshTaste() {
     state.seed = lab.seed;
     state.wave = Number.isFinite(Number(lab.meta?.wave)) ? Number(lab.meta.wave) : state.wave;
     state.waveCount = Math.max(1, Number(lab.meta?.waveCount) || state.waveCount);
+    resetPrefetch();
     ensureCompare(lab);
     renderCurrentView();
     updateUrl();
@@ -1019,6 +1134,82 @@ function removeLike(id) {
   if (wasUnlocked && state.likes.length < 2) {
     showToast(state.lang === "id" ? "Selera Kamu terkunci lagi. Butuh minimal dua like." : "Your Taste is locked again. Requires at least two likes.");
   }
+  scheduleTasteRefresh();
+}
+
+function toggleDislike(track) {
+  if (!track?.id) {
+    showToast(state.lang === "id" ? "Lagu ini tidak ditemukan. Coba muat ulang lab." : "Track not found. Try reloading the lab.");
+    return;
+  }
+  const index = state.dislikes.findIndex((item) => String(item.id) === String(track.id));
+  const wasDisliked = index >= 0;
+  if (wasDisliked) {
+    state.dislikes.splice(index, 1);
+  } else {
+    state.dislikes.unshift(likeFromTrack(track));
+    // Like dan kurang cocok tidak bisa aktif bersamaan pada lagu yang sama.
+    state.likes = state.likes.filter((like) => String(like.id) !== String(track.id));
+    saveLikes(state.likes);
+    updateLikeCounts();
+  }
+  saveDislikes(state.dislikes);
+  if (String(state.focusId || "") === String(track.id)) state.focusId = null;
+  if (state.lab) renderCurrentView();
+  renderCollectionIfOpen();
+  scheduleTasteRefresh();
+  showToast(
+    wasDisliked
+      ? (state.lang === "id" ? "Tanda kurang cocok dihapus." : "Not-for-me mark removed.")
+      : (state.lang === "id" ? "Ditandai kurang cocok. Hasil sedang dihitung ulang." : "Marked not for me. Recalculating."),
+  );
+  requestAnimationFrame(() => {
+    const buttons = [...document.querySelectorAll("[data-action='dislike-track']")];
+    buttons.find((button) => button.dataset.trackId === String(track.id))?.focus({ preventScroll: true });
+  });
+}
+
+function hideArtist(artistId, artist) {
+  const id = Number(artistId);
+  if (!id) return;
+  if (state.hiddenArtists.some((item) => item.artistId === id)) return;
+  state.hiddenArtists.push({ artistId: id, artist: String(artist || "") });
+  saveHiddenArtists(state.hiddenArtists);
+  if (state.lab) renderCurrentView();
+  renderCollectionIfOpen();
+  scheduleTasteRefresh();
+  showToast(
+    state.lang === "id"
+      ? `Lagu ${artist} disembunyikan. Hasil sedang dihitung ulang.`
+      : `Songs by ${artist} hidden. Recalculating.`,
+  );
+}
+
+function setFocus(trackId) {
+  const id = Number(trackId);
+  if (!id) return;
+  state.focusId = String(state.focusId || "") === String(id) ? null : id;
+  resetPrefetch();
+  if (state.lab) renderCurrentView();
+  updateUrl();
+  if (state.focusId) scheduleTasteRefresh();
+}
+
+function removeDislike(id) {
+  state.dislikes = state.dislikes.filter((item) => String(item.id) !== String(id));
+  saveDislikes(state.dislikes);
+  if (state.lab) renderCurrentView();
+  renderCollectionIfOpen({ focusRemove: { action: "remove-dislike", trackId: id } });
+  scheduleTasteRefresh();
+}
+
+function removeHiddenArtist(artistId) {
+  state.hiddenArtists = state.hiddenArtists.filter(
+    (item) => String(item.artistId) !== String(artistId),
+  );
+  saveHiddenArtists(state.hiddenArtists);
+  if (state.lab) renderCurrentView();
+  renderCollectionIfOpen({ focusRemove: { action: "remove-hidden-artist", trackId: artistId } });
   scheduleTasteRefresh();
 }
 
@@ -1110,6 +1301,10 @@ function updateMethodPicker() {
 
 function setMethod(id, { scroll = false, focusTab = true } = {}) {
   if (!METHOD_IDS.includes(id)) return;
+  if (state.focusId) {
+    state.focusId = null;
+    resetPrefetch();
+  }
   state.method = id;
   saveMethod(id);
   updateMethodPicker();
@@ -1146,8 +1341,16 @@ async function refreshLab() {
   updateWaveControls();
   dom.labContent.setAttribute("aria-busy", "true");
   try {
-    const lab = await getLab(state.seedId, state.likes, controller.signal, nextWave);
+    const key = labKey(nextWave);
+    let lab = null;
+    if (state.prefetch.key === key && state.prefetch.promise) {
+      lab = await state.prefetch.promise;
+    }
+    if (!lab) {
+      lab = await getLab(state.seedId, state.likes, controller.signal, nextWave, labOptions());
+    }
     if (token !== state.refresh.token) return;
+    resetPrefetch();
     state.lab = lab;
     state.seed = lab.seed;
     state.wave = Number.isFinite(Number(lab.meta?.wave)) ? Number(lab.meta.wave) : nextWave;
@@ -1399,15 +1602,17 @@ function handleSearchKeydown(event) {
   }
 }
 
-async function openTrack(rawId, { scroll = false, force = false, wave = 0 } = {}) {
+async function openTrack(rawId, { scroll = false, force = false, wave = 0, focusId = null } = {}) {
   const trackId = Number(rawId);
   if (!Number.isSafeInteger(trackId) || trackId <= 0) return;
   const requestedWave = Number.isFinite(Number(wave)) ? Math.max(0, Math.floor(Number(wave))) : 0;
+  const requestedFocus = Number(focusId) || null;
   if (
     !force &&
     state.lab &&
     String(state.seedId) === String(trackId) &&
-    requestedWave === state.wave
+    requestedWave === state.wave &&
+    requestedFocus === (Number(state.focusId) || null)
   ) {
     if (scroll) scrollWorkspace();
     return;
@@ -1425,9 +1630,11 @@ async function openTrack(rawId, { scroll = false, force = false, wave = 0 } = {}
   state.taste.controller?.abort();
   state.taste.controller = null;
   window.clearTimeout(state.taste.timer);
+  resetPrefetch();
   const controller = new AbortController();
   state.load.controller = controller;
   state.seedId = trackId;
+  state.focusId = requestedFocus;
   state.seed = null;
   state.lab = null;
   state.wave = requestedWave;
@@ -1461,7 +1668,7 @@ async function openTrack(rawId, { scroll = false, force = false, wave = 0 } = {}
     });
 
   try {
-    const lab = await getLab(trackId, state.likes, controller.signal, state.wave);
+    const lab = await getLab(trackId, state.likes, controller.signal, state.wave, labOptions());
     if (token !== state.load.token) return;
     state.lab = lab;
     state.seed = lab.seed;
@@ -1644,12 +1851,50 @@ function handleAction(element, event) {
     toggleLike(findTrack(element.dataset.trackId));
     return;
   }
+  if (action === "dislike-track") {
+    toggleDislike(findTrack(element.dataset.trackId));
+    return;
+  }
+  if (action === "focus-track") {
+    setFocus(element.dataset.trackId);
+    return;
+  }
+  if (action === "clear-focus") {
+    state.focusId = null;
+    resetPrefetch();
+    if (state.lab) renderCurrentView();
+    updateUrl();
+    return;
+  }
+  if (action === "hide-artist") {
+    hideArtist(element.dataset.artistId, element.dataset.artist);
+    return;
+  }
+  if (action === "toggle-parts") {
+    const id = String(element.dataset.trackId);
+    const panel = document.querySelector(`[data-parts-for="${id}"]`);
+    if (panel) {
+      panel.hidden = !panel.hidden;
+      element.setAttribute("aria-expanded", String(!panel.hidden));
+    }
+    if (state.openParts.has(id)) state.openParts.delete(id);
+    else state.openParts.add(id);
+    return;
+  }
   if (action === "seed-track") {
     seedTrack(element.dataset.trackId);
     return;
   }
   if (action === "remove-like") {
     removeLike(element.dataset.trackId);
+    return;
+  }
+  if (action === "remove-dislike") {
+    removeDislike(element.dataset.trackId);
+    return;
+  }
+  if (action === "remove-hidden-artist") {
+    removeHiddenArtist(element.dataset.trackId);
     return;
   }
   if (action === "remove-history") {
@@ -1665,7 +1910,7 @@ function handleAction(element, event) {
     return;
   }
   if (action === "retry-lab") {
-    if (state.seedId) openTrack(state.seedId, { force: true, wave: state.wave });
+    if (state.seedId) openTrack(state.seedId, { force: true, wave: state.wave, focusId: state.focusId });
     else focusSearch();
     return;
   }
@@ -1819,6 +2064,16 @@ function init() {
   dom.registerForm?.addEventListener("submit", handleRegisterSubmit);
   dom.authTabLogin?.addEventListener("click", () => switchAuthTab("login"));
   dom.authTabRegister?.addEventListener("click", () => switchAuthTab("register"));
+  const authTabsKeydown = (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const next = event.currentTarget === dom.authTabLogin ? dom.authTabRegister : dom.authTabLogin;
+    if (!next) return;
+    event.preventDefault();
+    switchAuthTab(next === dom.authTabLogin ? "login" : "register");
+    next.focus();
+  };
+  dom.authTabLogin?.addEventListener("keydown", authTabsKeydown);
+  dom.authTabRegister?.addEventListener("keydown", authTabsKeydown);
 
   // Real-time field validation listeners
   dom.regUsernameInput?.addEventListener("input", () => {
@@ -1895,6 +2150,7 @@ function init() {
   const method = params.get("method");
   const view = params.get("view");
   const wave = Number(params.get("wave"));
+  const focus = Number(params.get("focus"));
   if (METHOD_IDS.includes(method)) state.method = method;
   else state.method = loadMethod() || "sonic";
   if (VIEWS.includes(view)) state.view = view;
@@ -1904,7 +2160,7 @@ function init() {
   loadChart();
 
   if (Number.isSafeInteger(track) && track > 0) {
-    openTrack(track, { wave: Number.isFinite(wave) ? wave : 0 });
+    openTrack(track, { wave: Number.isFinite(wave) ? wave : 0, focusId: Number.isFinite(focus) ? focus : null });
   } else {
     dom.emptyLab.hidden = false;
     dom.workspace.hidden = true;

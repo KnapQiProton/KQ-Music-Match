@@ -4,7 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "..", "data");
+const DATA_DIR = process.env.KQ_DATA_DIR
+  ? path.resolve(process.env.KQ_DATA_DIR)
+  : path.join(__dirname, "..", "data");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 
 // Ensure data directory exists
@@ -17,9 +19,11 @@ const loginAttempts = new Map();
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
-// In-memory session store: token -> { userId, expiresAt }
+// In-memory session store: hashed token -> { userId, expiresAt }
 // Also persisted inside users.json for resilience across server restarts
 let db = loadDb();
+
+export const MIN_PASSWORD_LENGTH = 8;
 
 function loadDb() {
   try {
@@ -118,8 +122,11 @@ export function registerUser({ username, email, password, displayName }) {
   if (!rawPassword) {
     throw new AuthValidationError("password", "Password is required.");
   }
-  if (rawPassword.length < 4) {
-    throw new AuthValidationError("password", "Password must be at least 4 characters long.");
+  if (rawPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new AuthValidationError(
+      "password",
+      `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    );
   }
 
   // Check unique username and email (case-insensitive)
@@ -151,6 +158,8 @@ export function registerUser({ username, email, password, displayName }) {
     createdAt: Date.now(),
     data: {
       likes: [],
+      dislikes: [],
+      hiddenArtists: [],
       history: [],
       weights: null,
       theme: "dark",
@@ -218,27 +227,40 @@ export function loginUser({ identifier, password, ip = "127.0.0.1" }) {
   };
 }
 
+function sessionKey(token) {
+  return crypto.createHash("sha256").update(String(token)).digest("hex");
+}
+
 function createSession(userId) {
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
-  db.sessions[token] = { userId, expiresAt };
+  db.sessions[sessionKey(token)] = { userId, expiresAt };
   return token;
 }
 
 export function getUserByToken(token) {
   if (!token || typeof token !== "string") return null;
-  const session = db.sessions[token];
+  db = loadDb();
+  const hashed = sessionKey(token);
+  let session = db.sessions[hashed];
+  if (!session && db.sessions[token]) {
+    // Sesi lama disimpan sebagai token mentah. Pindahkan ke bentuk hash.
+    session = db.sessions[token];
+    db.sessions[hashed] = session;
+    delete db.sessions[token];
+    saveDb();
+  }
   if (!session) return null;
 
   if (session.expiresAt < Date.now()) {
-    delete db.sessions[token];
+    delete db.sessions[hashed];
     saveDb();
     return null;
   }
 
   const user = db.users.find((u) => u.id === session.userId);
   if (!user) {
-    delete db.sessions[token];
+    delete db.sessions[hashed];
     saveDb();
     return null;
   }
@@ -247,20 +269,23 @@ export function getUserByToken(token) {
 }
 
 export function logoutUser(token) {
-  if (token && db.sessions[token]) {
-    delete db.sessions[token];
-    saveDb();
-    return true;
-  }
-  return false;
+  if (!token || typeof token !== "string") return false;
+  db = loadDb();
+  const hashed = sessionKey(token);
+  const existed = Boolean(db.sessions[hashed] || db.sessions[token]);
+  delete db.sessions[hashed];
+  delete db.sessions[token];
+  if (existed) saveDb();
+  return existed;
 }
 
 export function syncUserData(userId, incomingData = {}) {
+  db = loadDb();
   const user = db.users.find((u) => u.id === userId);
   if (!user) throw new Error("User not found.");
 
   if (!user.data) {
-    user.data = { likes: [], history: [], weights: null, theme: "dark", lang: "en" };
+    user.data = { likes: [], dislikes: [], hiddenArtists: [], history: [], weights: null, theme: "dark", lang: "en" };
   }
 
   // Merge likes safely
@@ -272,6 +297,32 @@ export function syncUserData(userId, incomingData = {}) {
       }
     }
     user.data.likes = Array.from(currentLikesMap.values()).slice(0, 100);
+  }
+
+  // Merge dislikes safely
+  if (Array.isArray(incomingData.dislikes)) {
+    const currentMap = new Map((user.data.dislikes || []).map((t) => [String(t.id), t]));
+    for (const item of incomingData.dislikes) {
+      if (item && item.id) currentMap.set(String(item.id), item);
+    }
+    user.data.dislikes = Array.from(currentMap.values()).slice(0, 100);
+  }
+
+  // Merge hidden artists safely
+  if (Array.isArray(incomingData.hiddenArtists)) {
+    const currentMap = new Map(
+      (user.data.hiddenArtists || []).map((item) => [String(item.artistId), item]),
+    );
+    for (const item of incomingData.hiddenArtists) {
+      const artistId = Number(item?.artistId ?? item);
+      if (artistId) {
+        currentMap.set(String(artistId), {
+          artistId,
+          artist: String(item?.artist || "").slice(0, 200),
+        });
+      }
+    }
+    user.data.hiddenArtists = Array.from(currentMap.values()).slice(0, 50);
   }
 
   // Merge history safely
@@ -314,6 +365,6 @@ function sanitizeUser(user) {
     email: user.email,
     displayName: user.displayName || user.username,
     createdAt: user.createdAt,
-    data: user.data || { likes: [], history: [], weights: null, theme: "dark", lang: "en" },
+    data: user.data || { likes: [], dislikes: [], hiddenArtists: [], history: [], weights: null, theme: "dark", lang: "en" },
   };
 }
