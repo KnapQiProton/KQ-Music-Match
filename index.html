@@ -83,6 +83,11 @@
         <circle cx="12" cy="12" r="1.8" fill="currentColor" />
         <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
       </symbol>
+      <symbol id="i-target" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+      </symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24">
         <path d="M8 10l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
       </symbol>
@@ -202,7 +207,7 @@
           class="lang-toggle"
           data-action="toggle-lang"
           id="lang-toggle"
-          aria-label="Switch language / Ganti bahasa"
+          aria-label="EN: Switch language / Ganti bahasa"
           title="Switch language / Ganti bahasa"
         >
           <span id="lang-current-label">EN</span>
@@ -220,7 +225,7 @@
         </button>
         <div class="nav-user-wrap" id="nav-user-wrap">
           <button type="button" class="nav-auth-btn" id="nav-auth-btn" data-action="open-auth" aria-label="Account">
-            <span class="user-avatar-badge" id="user-avatar-badge" hidden>U</span>
+            <span class="user-avatar-badge" id="user-avatar-badge" aria-hidden="true" hidden>U</span>
             <svg class="nav-auth-icon" id="nav-auth-icon" aria-hidden="true"><use href="#i-user" /></svg>
             <span id="nav-auth-label">Sign in</span>
           </button>
@@ -255,7 +260,7 @@
       <section class="hero" id="lab">
         <div class="hero-copy">
           <p class="eyebrow" id="hero-eyebrow">Music similarity lab</p>
-          <h1 id="hero-title">Every platform's taste can be <em>dissected</em>.</h1>
+          <h1 id="hero-title">Seven ways to read <em>one song's</em> similarity.</h1>
           <p class="lede" id="hero-lede">
             Enter a song. KQ Music Match analyzes it through seven distinct methods, from sonic profiling to collaboration graphs.
             Compare outputs, blend weights, and see where algorithms agree or clash.
@@ -271,7 +276,7 @@
           </div>
 
           <form class="search" role="search" id="search-form" autocomplete="off">
-            <label for="search-input" class="sr-only">Search songs or artists</label>
+            <label for="search-input" class="search-label" id="search-label">Search songs or artists</label>
             <div class="search-field">
               <svg class="search-icon" aria-hidden="true"><use href="#i-search" /></svg>
               <input
@@ -303,6 +308,14 @@
         </div>
 
         <aside class="hero-card" id="seed-of-day" aria-live="polite">
+          <img
+            class="hero-card-cover"
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 360'%3E%3Crect width='360' height='360' fill='%2312233f'/%3E%3C/svg%3E"
+            alt=""
+            width="360"
+            height="360"
+            fetchpriority="high"
+          />
           <div class="hero-card-loading" aria-busy="true">
             <div class="skeleton skeleton-cover"></div>
             <div class="skeleton skeleton-line wide"></div>
@@ -323,7 +336,7 @@
         </div>
       </section>
 
-      <section class="workspace" id="workspace" hidden aria-live="polite">
+      <section class="workspace" id="workspace" hidden>
         <div class="workspace-head">
           <div>
             <p class="eyebrow" id="workspace-eyebrow">Laboratory</p>
@@ -583,9 +596,10 @@
             <svg aria-hidden="true"><use href="#i-next" /></svg>
           </button>
         </div>
+        <label class="player-progress-label" id="player-progress-label" for="player-progress">Preview position</label>
         <div class="player-progress-wrap">
           <span id="player-time">0:00</span>
-          <input id="player-progress" type="range" min="0" max="30" step="0.1" value="0" aria-label="Preview timeline" />
+          <input id="player-progress" type="range" min="0" max="30" step="0.1" value="0" aria-valuetext="0:00 of 0:30" />
           <span id="player-duration">0:30</span>
         </div>
       </div>
@@ -644,17 +658,17 @@
           </button>
         </header>
 
-        <div class="auth-tabs" role="tablist">
-          <button type="button" class="auth-tab is-active" id="auth-tab-login" data-tab="login" role="tab" aria-selected="true">
+        <div class="auth-tabs" role="tablist" aria-label="Account">
+          <button type="button" class="auth-tab is-active" id="auth-tab-login" data-tab="login" role="tab" aria-selected="true" aria-controls="login-form">
             <span id="auth-tab-login-text">Sign in</span>
           </button>
-          <button type="button" class="auth-tab" id="auth-tab-register" data-tab="register" role="tab" aria-selected="false">
+          <button type="button" class="auth-tab" id="auth-tab-register" data-tab="register" role="tab" aria-selected="false" aria-controls="register-form" tabindex="-1">
             <span id="auth-tab-register-text">Create account</span>
           </button>
         </div>
 
         <!-- Login Form -->
-        <form id="login-form" class="auth-form" novalidate>
+        <form id="login-form" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-login" novalidate>
           <div class="auth-field" id="field-login-ident">
             <label for="login-ident" id="login-ident-label">Username or email</label>
             <input type="text" id="login-ident" name="identifier" required autocomplete="username" placeholder="e.g. musicexplorer" />
@@ -683,7 +697,7 @@
         </form>
 
         <!-- Register Form -->
-        <form id="register-form" class="auth-form" novalidate hidden>
+        <form id="register-form" class="auth-form" role="tabpanel" aria-labelledby="auth-tab-register" novalidate hidden>
           <div class="auth-field" id="field-reg-user">
             <label for="reg-username" id="reg-user-label">Username</label>
             <input type="text" id="reg-username" name="username" required autocomplete="username" placeholder="e.g. sonicexplorer" />
@@ -708,8 +722,9 @@
                 <svg class="pass-hide" aria-hidden="true"><use href="#i-eye-off" /></svg>
               </button>
             </div>
-            <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 4 characters" minlength="4" />
+            <input type="password" id="reg-password" name="password" required autocomplete="new-password" placeholder="At least 8 characters" minlength="8" aria-describedby="reg-pass-hint" />
             <div class="field-error" id="reg-pass-error" role="alert" hidden></div>
+            <span class="auth-field-hint" id="reg-pass-hint">Use at least 8 characters.</span>
           </div>
           <div class="auth-error" id="register-error" role="alert" hidden></div>
           <button type="submit" class="primary-button auth-submit" id="reg-submit-btn">

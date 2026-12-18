@@ -2,6 +2,8 @@ const STORAGE_KEY = "kq.auth.token.v1";
 const LEGACY_STORAGE_KEY = "gema.auth.token.v1";
 const LOCAL_ACCOUNTS_KEY = "kq.local_accounts.v1";
 
+export const MIN_PASSWORD_LENGTH = 8;
+
 export class AuthError extends Error {
   constructor(message, field = null, status = 400) {
     super(message);
@@ -34,6 +36,26 @@ function saveToken(token) {
   } catch {}
 }
 
+// Token hanya disimpan untuk akun lokal mode statis. Sesi server memakai
+// cookie httpOnly, jadi token server tidak pernah disimpan di JavaScript.
+export function getToken() {
+  return currentToken;
+}
+
+export function getUser() {
+  return currentUser;
+}
+
+function isLocalToken(token) {
+  return typeof token === "string" && token.startsWith("tok_local_");
+}
+
+function encodePassword(password) {
+  // btoa hanya menerima Latin-1. Encode UTF-8 dulu supaya kata sandi
+  // non-ASCII tidak melempar InvalidCharacterError.
+  return btoa(unescape(encodeURIComponent(password)));
+}
+
 function getLocalAccounts() {
   try {
     const raw = window.localStorage.getItem(LOCAL_ACCOUNTS_KEY);
@@ -50,12 +72,15 @@ function saveLocalAccounts(accounts) {
   } catch {}
 }
 
-export function getToken() {
-  return currentToken;
+function findLocalAccountByToken(token) {
+  if (!isLocalToken(token)) return null;
+  const userId = token.replace("tok_local_", "");
+  return getLocalAccounts().find((u) => u.id === userId) || null;
 }
 
-export function getUser() {
-  return currentUser;
+function publicLocalUser(account) {
+  const { passwordHash, ...rest } = account || {};
+  return rest;
 }
 
 function registerLocalAccount({ username, email, password, displayName }) {
@@ -87,8 +112,8 @@ function registerLocalAccount({ username, email, password, displayName }) {
   if (!cleanPassword) {
     throw new AuthError("Password is required.", "password");
   }
-  if (cleanPassword.length < 4) {
-    throw new AuthError("Password must be at least 4 characters long.", "password");
+  if (cleanPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new AuthError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`, "password");
   }
 
   const accounts = getLocalAccounts();
@@ -109,7 +134,7 @@ function registerLocalAccount({ username, email, password, displayName }) {
     username: cleanUsername,
     email: cleanEmail,
     displayName: cleanDisplayName,
-    passwordHash: btoa(cleanPassword), // lightweight local obfuscation for client demo
+    passwordHash: encodePassword(cleanPassword),
     isLocal: true,
     createdAt: Date.now(),
     data: {
@@ -124,12 +149,12 @@ function registerLocalAccount({ username, email, password, displayName }) {
   accounts.push(newUser);
   saveLocalAccounts(accounts);
   saveToken(token);
-  currentUser = { ...newUser, passwordHash: undefined };
+  currentUser = publicLocalUser(newUser);
   return { user: currentUser, token };
 }
 
 function loginLocalAccount({ identifier, password }) {
-  const cleanIdent = String(identifier ?? "").trim().toLowerCase();
+  const cleanIdent = String(identifier ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   const cleanPass = String(password ?? "");
 
   if (!cleanIdent) {
@@ -144,68 +169,75 @@ function loginLocalAccount({ identifier, password }) {
     (u) => u.username.toLowerCase() === cleanIdent || u.email.toLowerCase() === cleanIdent
   );
 
-  if (!found || found.passwordHash !== btoa(cleanPass)) {
+  if (!found || found.passwordHash !== encodePassword(cleanPass)) {
     throw new AuthError("Invalid username/email or password.", "general");
   }
 
   const token = `tok_local_${found.id}`;
   saveToken(token);
-  currentUser = { ...found, passwordHash: undefined };
+  currentUser = publicLocalUser(found);
   return { user: currentUser, token };
 }
 
-export async function fetchMe() {
-  const token = getToken();
-  if (!token) {
-    currentUser = null;
-    return null;
-  }
+async function fetchMeWithToken(token) {
+  const res = await fetch("/api/auth/me", {
+    credentials: "same-origin",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (res.status === 404) return { notFound: true };
+  const json = await res.json().catch(() => null);
+  return json?.ok && json.user ? { user: json.user } : { user: null };
+}
 
-  // Check if session token is a local client account
-  if (token.startsWith("tok_local_")) {
-    const userId = token.replace("tok_local_", "");
-    const accounts = getLocalAccounts();
-    const found = accounts.find((u) => u.id === userId);
-    if (found) {
-      currentUser = { ...found, passwordHash: undefined };
-      return currentUser;
-    }
-    saveToken(null);
-    currentUser = null;
-    return null;
+export async function fetchMe() {
+  // Akun lokal mode statis tetap dilayani dari localStorage.
+  const local = findLocalAccountByToken(currentToken);
+  if (local) {
+    currentUser = publicLocalUser(local);
+    return currentUser;
   }
 
   try {
-    const res = await fetch("/api/auth/me", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.status === 404) {
-      // Fallback: check local accounts
-      const accounts = getLocalAccounts();
-      const found = accounts.find((u) => token.includes(u.id));
-      if (found) {
-        currentUser = { ...found, passwordHash: undefined };
-        return currentUser;
-      }
+    const byCookie = await fetchMeWithToken(null);
+    if (byCookie.notFound) {
+      currentUser = null;
       return null;
     }
-    const json = await res.json().catch(() => null);
-    if (json?.ok && json.user) {
-      currentUser = json.user;
+    if (byCookie.user) {
+      currentUser = byCookie.user;
+      // Migrasi selesai: token lama di localStorage tidak dipakai lagi.
+      if (currentToken && !isLocalToken(currentToken)) saveToken(null);
       return currentUser;
     }
-    saveToken(null);
-    currentUser = null;
-    return null;
   } catch {
-    return null;
+    // Lanjut ke migrasi token lama di bawah.
   }
+
+  // Browser dengan token server lama di localStorage: validasi sekali lewat
+  // Bearer. Server membalas dengan cookie baru, lalu token lokal dibuang.
+  if (currentToken && !isLocalToken(currentToken)) {
+    try {
+      const byToken = await fetchMeWithToken(currentToken);
+      if (byToken.user) {
+        currentUser = byToken.user;
+        saveToken(null);
+        return currentUser;
+      }
+      if (byToken.notFound) return null;
+    } catch {
+      return null;
+    }
+  }
+
+  currentUser = null;
+  return null;
 }
 
 export async function login({ identifier, password }) {
   try {
     const res = await fetch("/api/auth/login", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ identifier, password }),
     });
@@ -219,9 +251,8 @@ export async function login({ identifier, password }) {
     if (!res.ok || !json?.ok) {
       throw new AuthError(json?.error || "Login failed.", json?.field || null, res.status);
     }
-    saveToken(json.token);
     currentUser = json.user;
-    return { user: json.user, token: json.token };
+    return { user: json.user, token: null };
   } catch (err) {
     if (err instanceof AuthError) throw err;
     return loginLocalAccount({ identifier, password });
@@ -232,6 +263,7 @@ export async function register({ username, email, password, displayName }) {
   try {
     const res = await fetch("/api/auth/register", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, email, password, displayName }),
     });
@@ -245,9 +277,8 @@ export async function register({ username, email, password, displayName }) {
     if (!res.ok || !json?.ok) {
       throw new AuthError(json?.error || "Registration failed.", json?.field || null, res.status);
     }
-    saveToken(json.token);
     currentUser = json.user;
-    return { user: json.user, token: json.token };
+    return { user: json.user, token: null };
   } catch (err) {
     if (err instanceof AuthError) throw err;
     return registerLocalAccount({ username, email, password, displayName });
@@ -256,24 +287,27 @@ export async function register({ username, email, password, displayName }) {
 
 export async function logout() {
   const token = getToken();
-  if (token && !token.startsWith("tok_local_")) {
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-    } catch {}
+  if (isLocalToken(token)) {
+    saveToken(null);
+    currentUser = null;
+    return true;
   }
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+  } catch {}
   saveToken(null);
   currentUser = null;
   return true;
 }
 
 export async function syncUserData(data) {
-  const token = getToken();
-  if (!token) return null;
+  if (!currentUser) return null;
 
-  if (token.startsWith("tok_local_") || currentUser?.isLocal) {
+  if (currentUser.isLocal || isLocalToken(currentToken)) {
     const accounts = getLocalAccounts();
     const idx = accounts.findIndex((u) => u.id === currentUser?.id);
     if (idx !== -1) {
@@ -282,7 +316,7 @@ export async function syncUserData(data) {
         ...data,
       };
       saveLocalAccounts(accounts);
-      currentUser = { ...accounts[idx], passwordHash: undefined };
+      currentUser = publicLocalUser(accounts[idx]);
       return currentUser.data;
     }
     return null;
@@ -291,9 +325,9 @@ export async function syncUserData(data) {
   try {
     const res = await fetch("/api/auth/sync", {
       method: "POST",
+      credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(data),
     });

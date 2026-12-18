@@ -147,6 +147,14 @@ export function createPlayer({ notify = () => {}, getLang = () => document.docum
       els.progress.value = String(Math.min(audio.currentTime || 0, duration));
       els.time.textContent = formatDuration(audio.currentTime || 0);
     }
+    const current = Number(els.progress.value) || 0;
+    const isId = getLang() === "id";
+    els.progress.setAttribute(
+      "aria-valuetext",
+      isId
+        ? `${formatDuration(current)} dari ${formatDuration(duration)}`
+        : `${formatDuration(current)} of ${formatDuration(duration)}`,
+    );
   }
 
   function ensureGraph() {
@@ -428,6 +436,14 @@ export function createPlayer({ notify = () => {}, getLang = () => document.docum
     seeking = true;
     const value = Number(els.progress.value) || 0;
     els.time.textContent = formatDuration(value);
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 30;
+    const isId = getLang() === "id";
+    els.progress.setAttribute(
+      "aria-valuetext",
+      isId
+        ? `${formatDuration(value)} dari ${formatDuration(duration)}`
+        : `${formatDuration(value)} of ${formatDuration(duration)}`,
+    );
   });
 
   els.progress.addEventListener("change", () => {
